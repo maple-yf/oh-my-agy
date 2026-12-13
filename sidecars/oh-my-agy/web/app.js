@@ -212,7 +212,7 @@
         );
       } else if (mod === "quota5h") {
         const w5 = q && q.window5h;
-        const txt = w5 ? "5h " + formatCompactK(w5.usedTokens) + " · " + (w5.resetFormatted || "--") : "5h 0.0k";
+        const txt = w5 ? "5h " + formatCompactK(w5.usedTokens) + (w5.resetFormatted && w5.resetFormatted !== "--" ? " · " + w5.resetFormatted : "") : "5h 0.0k";
         pills.push(
           el("div", { className: "strip-pill tabular", title: t("modQuota5h") },
             el("span", { className: "strip-pill-dot is-info" }),
@@ -221,7 +221,7 @@
         );
       } else if (mod === "quota7d") {
         const w7 = q && q.window7d;
-        const txt = w7 ? "7d " + formatCompactK(w7.usedTokens) + " · " + (w7.resetFormatted || "--") : "7d 0.0k";
+        const txt = w7 ? "7d " + formatCompactK(w7.usedTokens) : "7d 0.0k";
         pills.push(
           el("div", { className: "strip-pill tabular", title: t("modQuota7d") },
             el("span", { className: "strip-pill-dot is-info" }),
@@ -718,14 +718,14 @@
     const buildQuotaBox = (title, w) => {
       const usedTxt = formatCompactK(w ? w.usedTokens : 0);
       const rateTxt = w ? formatCompactK(w.burnRatePerHour) + t("quotaPerHourUnit") : "--";
-      const resetTxt = w ? (w.resetFormatted || "--") : "--";
+      const resetTxt = w && w.resetFormatted && w.resetFormatted !== "--" ? w.resetFormatted : "";
       return el("div", { className: "quota-subcard" },
         el("div", { className: "bar-row-top" },
           el("span", { textContent: title }),
           el("span", { className: "subagent-stat-v tabular", textContent: usedTxt })
         ),
         el("div", { className: "subagent-stat-k tabular", textContent: t("quotaBurnRate") + ": " + rateTxt }),
-        el("div", { className: "subagent-stat-k tabular", textContent: t("quotaResetIn") + ": " + resetTxt })
+        resetTxt ? el("div", { className: "subagent-stat-k tabular", textContent: t("quotaResetIn") + ": " + resetTxt }) : null
       );
     };
 

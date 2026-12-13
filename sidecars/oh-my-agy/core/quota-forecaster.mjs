@@ -194,7 +194,6 @@ export class QuotaForecaster {
     const rate7dPerHour = 0.65 * rate24h + 0.35 * rate7d;
 
     const resetInMs5h = w5h.earliest < Infinity ? Math.max(0, w5h.earliest + FIVE_HOURS_MS - nowMs) : null;
-    const resetInMs7d = w7d.earliest < Infinity ? Math.max(0, w7d.earliest + SEVEN_DAYS_MS - nowMs) : null;
 
     return {
       source: 'local-estimate',
@@ -217,8 +216,8 @@ export class QuotaForecaster {
           burnRatePerHour: rate7dPerHour,
           minActiveRate: 200
         }),
-        resetInMs: resetInMs7d,
-        resetFormatted: formatResetDuration(resetInMs7d)
+        resetInMs: null,
+        resetFormatted: '--'
       }
     };
   }

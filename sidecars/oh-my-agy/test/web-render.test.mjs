@@ -288,7 +288,8 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   assert.ok(byId.get('auxTelemetryStrip').children.length > 0);
   const stripText = byId.get('auxTelemetryStrip').textContent;
   assert.match(stripText, /5h 3\.0M · 4h \d{2}m/);
-  assert.match(stripText, /7d 3\.0M · 6d 23h/);
+  assert.equal(byId.get('auxTelemetryStrip').children[2].textContent, '7d 3.0M');
+  assert.equal(stripText.includes('6d 23h'), false);
   assert.equal(byId.get('auxTabBar').children.length, 4);
   assert.ok(byId.get('auxBody').children.length > 0);
   assert.match(byId.get('auxBody').textContent, /gemini-4-neon-medium/);
@@ -302,6 +303,7 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   assert.match(telText, /合计 74\.0k/);
   assert.match(telText, /各阶段 Token74\.0k/);
   assert.match(telText, /5 小时3\.0M/);
+  assert.equal((telText.match(/重置倒计时:/g) || []).length, 1);
   assert.match(telText, /重置倒计时: 4h \d{2}m/);
   assert.equal(telText.includes('预计耗尽'), false);
   assert.equal(telText.includes('已达上限'), false);

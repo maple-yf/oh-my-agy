@@ -123,5 +123,6 @@ test('QuotaForecaster merges external buckets and computes realistic 25M/120M ex
   assert.equal(snap.window7d.usedTokens, 14_000_000);
   assert.equal(snap.window7d.remainingTokens, 106_000_000);
   assert.match(snap.window7d.etaFormatted, /^\d+\.\dd$/);
-  assert.equal(snap.window7d.resetFormatted, '4d 23h');
+  assert.equal(snap.window7d.resetInMs, null);
+  assert.equal(snap.window7d.resetFormatted, '--');
 });
