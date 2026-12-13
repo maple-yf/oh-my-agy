@@ -77,6 +77,30 @@ test('hooks/observe.mjs executes quickly, appends events, and handles 0-token Pr
     assert.match(res.injectSteps[0].systemMessage.metadata.user_markdown, /ETA 2h 10m/);
     assert.match(res.injectSteps[0].systemMessage.metadata.user_markdown, /sidecar:\/\/oh-my-agy\/oh-my-agy\//);
 
+    const wrappedOut = execFileSync(process.execPath, [HOOK_SCRIPT], {
+      input: JSON.stringify({
+        hookEventName: 'PreInvocation',
+        invocationNum: 0,
+        conversationId: 'conv-1',
+        lastUserInput: '<USER_REQUEST>\n/oma\n</USER_REQUEST>'
+      }),
+      env: { ...process.env, PLUGIN_DATA: dataDir },
+      encoding: 'utf8'
+    });
+    assert.equal(JSON.parse(wrappedOut).terminationBehavior, 'terminate');
+
+    const followUpOut = execFileSync(process.execPath, [HOOK_SCRIPT], {
+      input: JSON.stringify({
+        hookEventName: 'PreInvocation',
+        invocationNum: 1,
+        conversationId: 'conv-1',
+        lastUserInput: '<USER_REQUEST>\n/oma\n</USER_REQUEST>'
+      }),
+      env: { ...process.env, PLUGIN_DATA: dataDir },
+      encoding: 'utf8'
+    });
+    assert.deepEqual(JSON.parse(followUpOut), {});
+
     const normalOut = execFileSync(process.execPath, [HOOK_SCRIPT], {
       input: JSON.stringify({
         hookEventName: 'PreInvocation',
@@ -100,7 +124,7 @@ test('hooks/observe.mjs executes quickly, appends events, and handles 0-token Pr
     assert.deepEqual(JSON.parse(toolOut), { decision: 'allow' });
 
     const eventsLog = readFileSync(join(dataDir, 'events', 'events.ndjson'), 'utf8').trim().split('\n');
-    assert.equal(eventsLog.length, 3);
+    assert.equal(eventsLog.length, 5);
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
   }

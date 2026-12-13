@@ -25,6 +25,34 @@ test('parseTranscriptLine extracts usageMetadata, snake_case usage, and subagent
   assert.equal(sub.subagentSpawn.name, 'Code Reviewer');
   assert.equal(sub.subagentSpawn.model, 'Gemini 4 Flash');
   assert.equal(parseTranscriptLine('not json'), null);
+
+  const agyStep1 = parseTranscriptLine(JSON.stringify({
+    step_index: 1,
+    type: 'PLANNER_RESPONSE',
+    created_at: '2026-12-13T11:11:28Z',
+    model: 'gemini-4-hydrogen-tiered-high',
+    input_tokens: 23846,
+    cache_read_tokens: 2000,
+    output_tokens: 147,
+    tool_calls: [{ name: 'invoke_subagent', args: { Role: '"Workspace Inspector"', TypeName: 'research' } }]
+  }));
+  assert.equal(agyStep1.stepIdx, 1);
+  assert.equal(agyStep1.modelName, 'gemini-4-hydrogen-tiered-high');
+  assert.equal(agyStep1.usage.system, 23846);
+  assert.equal(agyStep1.usage.history, 2000);
+  assert.equal(agyStep1.usage.tools, 0);
+  assert.equal(agyStep1.usage.output, 147);
+  assert.equal(agyStep1.usage.total, 25993);
+  assert.equal(agyStep1.ts, Date.parse('2026-12-13T11:11:28Z'));
+  assert.equal(agyStep1.subagentSpawn.name, 'Workspace Inspector');
+
+  const userStep = parseTranscriptLine(JSON.stringify({
+    step_index: 0,
+    type: 'USER_INPUT',
+    created_at: '2026-12-13T11:11:28Z',
+    content: '<USER_REQUEST>\n  Check plugin status\n</USER_REQUEST>\n<ADDITIONAL_METADATA>ignored</ADDITIONAL_METADATA>'
+  }));
+  assert.equal(userStep.titleHint, 'Check plugin status');
 });
 
 test('TranscriptTailer reads incrementally, buffers partial lines, and resets on truncation', () => {

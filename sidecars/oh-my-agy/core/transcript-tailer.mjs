@@ -3,6 +3,18 @@ import { StringDecoder } from 'node:string_decoder';
 
 const CHUNK_BYTES = 64 * 1024;
 
+function stripQuotes(val) {
+  return typeof val === 'string' ? val.trim().replace(/^["'](.*)["']$/, '$1') : '';
+}
+
+function hasFiniteField(obj, keys) {
+  return keys.some((k) => {
+    const v = obj[k];
+    if (v === undefined || v === null || v === '') return false;
+    return Number.isFinite(Number(v));
+  });
+}
+
 function extractUsage(entry) {
   const raw =
     entry.usageMetadata ||
@@ -13,27 +25,49 @@ function extractUsage(entry) {
     entry.response?.usage_metadata ||
     null;
 
-  if (!raw || typeof raw !== 'object') {
-    return { total: 0, input: 0, output: 0, system: 0, history: 0, tools: 0 };
+  if (raw && typeof raw === 'object') {
+    const input = Number(raw.promptTokenCount ?? raw.prompt_tokens ?? raw.inputTokens ?? raw.input_tokens ?? 0) || 0;
+    const output = Number(raw.candidatesTokenCount ?? raw.completion_tokens ?? raw.outputTokens ?? raw.output_tokens ?? 0) || 0;
+    const system = Number(raw.systemTokenCount ?? raw.system_tokens ?? 0) || 0;
+    const tools = Number(raw.toolTokenCount ?? raw.tool_tokens ?? 0) || 0;
+    const totalRaw = Number(raw.totalTokenCount ?? raw.total_tokens ?? raw.totalTokens ?? 0) || 0;
+    const total = totalRaw > 0 ? totalRaw : input + output;
+    const history = Math.max(0, input - system - tools);
+    return { total, input, output, system, history, tools };
   }
 
-  const input = Number(raw.promptTokenCount ?? raw.prompt_tokens ?? raw.inputTokens ?? raw.input_tokens ?? 0) || 0;
-  const output = Number(raw.candidatesTokenCount ?? raw.completion_tokens ?? raw.outputTokens ?? raw.output_tokens ?? 0) || 0;
-  const system = Number(raw.systemTokenCount ?? raw.system_tokens ?? 0) || 0;
-  const tools = Number(raw.toolTokenCount ?? raw.tool_tokens ?? 0) || 0;
-  const totalRaw = Number(raw.totalTokenCount ?? raw.total_tokens ?? raw.totalTokens ?? 0) || 0;
-  const total = totalRaw > 0 ? totalRaw : input + output;
-  const history = Math.max(0, input - system - tools);
+  if (hasFiniteField(entry, ['input_tokens', 'cache_read_tokens', 'output_tokens'])) {
+    const freshInput = Math.max(0, Number(entry.input_tokens) || 0);
+    const cacheRead = Math.max(0, Number(entry.cache_read_tokens) || 0);
+    const output = Math.max(0, Number(entry.output_tokens) || 0);
+    const input = freshInput + cacheRead;
+    const total = input + output;
+    const stepIdx = Number(entry.step_index ?? entry.stepIdx);
+    const system = stepIdx === 1 ? freshInput : 0;
+    const history = cacheRead;
+    const tools = stepIdx === 1 ? 0 : freshInput;
+    return { total, input, output, system, history, tools };
+  }
 
-  return { total, input, output, system, history, tools };
+  return { total: 0, input: 0, output: 0, system: 0, history: 0, tools: 0 };
 }
 
-function inferPhaseHint(entry) {
-  const text = String(entry.stepType || entry.type || entry.toolName || entry.toolCall?.name || '').toLowerCase();
-  if (text.includes('plan')) return 'Planning';
-  if (text.includes('search') || text.includes('read_file') || text.includes('grep')) return 'Research';
-  if (text.includes('test') || text.includes('check') || text.includes('run_command')) return 'Verification';
+function extractTitleHint(obj) {
+  if (obj.type !== 'USER_INPUT' || typeof obj.content !== 'string') return null;
+  const match = obj.content.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
+  const raw = match ? match[1] : obj.content.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '');
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  return clean.slice(0, 48);
+}
+
+function inferPhaseHint(entry, toolCalls = []) {
+  const names = toolCalls.map((tc) => String(tc?.name || '')).join(' ');
+  const text = `${names} ${entry.stepType || ''} ${entry.type || ''} ${entry.toolName || ''}`.toLowerCase();
+  if (text.includes('search') || text.includes('read_file') || text.includes('grep') || text.includes('rg')) return 'Research';
   if (text.includes('edit') || text.includes('write') || text.includes('replace')) return 'Coding';
+  if (text.includes('test') || text.includes('check') || text.includes('run_command')) return 'Verification';
+  if (text.includes('plan') || (typeof entry.thinking === 'string' && entry.thinking.trim())) return 'Planning';
   return null;
 }
 
@@ -51,22 +85,24 @@ export function parseTranscriptLine(line) {
   }
   if (!obj || typeof obj !== 'object') return null;
 
-  const tsParsed = typeof obj.timestamp === 'number'
-    ? obj.timestamp
-    : typeof obj.ts === 'number'
-      ? obj.ts
-      : typeof obj.timestamp === 'string'
-        ? Date.parse(obj.timestamp)
-        : NaN;
+  const rawTs = obj.timestamp ?? obj.ts ?? obj.created_at;
+  const tsParsed = typeof rawTs === 'number'
+    ? rawTs
+    : typeof rawTs === 'string'
+      ? Date.parse(rawTs)
+      : NaN;
 
-  const toolCall = obj.toolCall || obj.tool_call || null;
-  const toolName = toolCall?.name || obj.toolName || null;
-  const subagentSpawn = toolName === 'invoke_subagent'
+  const toolCalls = Array.isArray(obj.tool_calls)
+    ? obj.tool_calls
+    : (obj.toolCall || obj.tool_call ? [obj.toolCall || obj.tool_call] : []);
+  const toolName = toolCalls[0]?.name || obj.toolName || null;
+  const spawnCall = toolCalls.find((tc) => tc?.name === 'invoke_subagent') || null;
+  const subagentSpawn = spawnCall
     ? {
         conversationId: obj.subagentConversationId || obj.result?.conversationId || null,
-        name: toolCall?.args?.Role || toolCall?.args?.TypeName || 'subagent',
-        role: toolCall?.args?.Role || toolCall?.args?.TypeName || 'Subagent',
-        model: toolCall?.args?.Model || obj.modelName || 'inherit'
+        name: stripQuotes(spawnCall.args?.Role) || stripQuotes(spawnCall.args?.TypeName) || 'subagent',
+        role: stripQuotes(spawnCall.args?.Role) || stripQuotes(spawnCall.args?.TypeName) || 'Subagent',
+        model: stripQuotes(spawnCall.args?.Model) || obj.modelName || obj.model || 'inherit'
       }
     : null;
 
@@ -76,16 +112,18 @@ export function parseTranscriptLine(line) {
     ? Math.round((usage.output * 1000) / durationMs)
     : Number(obj.tokPerSec || 0) || 0;
 
+  const rawStepIdx = obj.stepIdx ?? obj.step_index;
   return {
     ts: Number.isFinite(tsParsed) ? tsParsed : Date.now(),
-    stepIdx: Number.isFinite(Number(obj.stepIdx)) ? Number(obj.stepIdx) : null,
+    stepIdx: rawStepIdx !== undefined && rawStepIdx !== null && Number.isFinite(Number(rawStepIdx)) ? Number(rawStepIdx) : null,
     role: obj.role || obj.type || null,
     modelName: obj.modelName || obj.model || null,
+    titleHint: extractTitleHint(obj),
     usage,
     tokPerSec,
     toolName,
     subagentSpawn,
-    phaseHint: inferPhaseHint(obj)
+    phaseHint: inferPhaseHint(obj, toolCalls)
   };
 }
 

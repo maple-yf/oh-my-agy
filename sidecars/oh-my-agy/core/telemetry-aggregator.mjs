@@ -129,12 +129,21 @@ export class TelemetryAggregator {
     const ts = Number.isFinite(ev.ts) ? ev.ts : Date.now();
     conv.lastActivityAt = ts;
     conv.inactiveDays = 0;
+    if (ev.workspaceName) conv.workspace = ev.workspaceName;
     if (ev.modelName && ev.modelName !== 'auto') conv.modelName = ev.modelName;
     if (ev.transcriptPath) conv.transcriptPath = ev.transcriptPath;
 
-    if (ev.event === 'SessionStart' || ev.event === 'PreInvocation') {
+    if (ev.event === 'SessionStart') {
       conv.status = 'working';
       if (!conv.startedAt) conv.startedAt = ts;
+    } else if (ev.event === 'PreInvocation') {
+      conv.status = 'working';
+      if (!conv.startedAt) conv.startedAt = ts;
+      conv.lastInvocationStartTs = ts;
+    } else if (ev.event === 'PostInvocation') {
+      if (conv.lastInvocationStartTs) {
+        conv.lastInvocationDurationMs = Math.max(200, ts - conv.lastInvocationStartTs);
+      }
     } else if (ev.event === 'PreToolUse') {
       conv.status = ev.decision === 'ask' ? 'blocked' : 'working';
     } else if (ev.event === 'Stop') {
@@ -149,6 +158,9 @@ export class TelemetryAggregator {
 
   applyTranscriptDelta(convId, delta) {
     const conv = this.ensureConversation(convId);
+    if (delta.titleHint && (!conv.title || conv.title.startsWith('Conversation '))) {
+      conv.title = delta.titleHint;
+    }
     if (delta.modelName && delta.modelName !== 'auto') conv.modelName = delta.modelName;
     if (delta.phaseHint) conv.phase = delta.phaseHint;
 
@@ -168,10 +180,14 @@ export class TelemetryAggregator {
         conv.stages.coding += u.total;
       }
 
-      if (delta.tokPerSec > 0) {
+      let speed = delta.tokPerSec;
+      if (!(speed > 0) && u.output > 0 && conv.lastInvocationDurationMs > 0) {
+        speed = Math.min(400, Math.max(1, Math.round((u.output * 1000) / conv.lastInvocationDurationMs)));
+      }
+      if (speed > 0) {
         conv.tokPerSec = conv.tokPerSec > 0
-          ? Math.round(conv.tokPerSec * 0.6 + delta.tokPerSec * 0.4)
-          : delta.tokPerSec;
+          ? Math.round(conv.tokPerSec * 0.6 + speed * 0.4)
+          : speed;
       }
 
       if (this.quotaForecaster) {

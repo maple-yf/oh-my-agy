@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { aggregateConversationUsage } from '../sidecars/oh-my-agy/core/telemetry-aggregator.mjs';
 import { resolvePluginDataDir, resolveWithin } from '../sidecars/oh-my-agy/core/store.mjs';
 
@@ -28,10 +28,12 @@ function appendHookEvent(dataDir, payload) {
     // Ignore stat error and proceed with append
   }
 
+  const wsPath = payload.cwd || (Array.isArray(payload.workspacePaths) ? payload.workspacePaths[0] : '') || '';
   const record = {
     ts: Date.now(),
     event: payload.hookEventName || 'Unknown',
     conversationId: payload.conversationId || '',
+    workspaceName: wsPath ? basename(wsPath) : '',
     modelName: payload.modelName || 'auto',
     transcriptPath: payload.transcriptPath || '',
     stepIdx: payload.stepIdx ?? null,
@@ -106,9 +108,18 @@ function formatZeroTokenMarkdown(cmd, payload, state) {
   ].join('\n');
 }
 
+function extractSlashCommand(raw) {
+  if (typeof raw !== 'string') return '';
+  const match = raw.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
+  const inner = (match ? match[1] : raw).trim();
+  return inner.split(/\s+/)[0].toLowerCase();
+}
+
 function handlePreInvocation(payload, dataDir) {
-  const rawInput = typeof payload.lastUserInput === 'string' ? payload.lastUserInput.trim() : '';
-  const cmd = rawInput.split(/\s+/)[0].toLowerCase();
+  if (payload.invocationNum !== undefined && payload.invocationNum !== 0) {
+    return {};
+  }
+  const cmd = extractSlashCommand(payload.lastUserInput);
   if (cmd !== '/oma' && cmd !== '/oma-subagents' && cmd !== '/oma-archive') {
     return {};
   }
