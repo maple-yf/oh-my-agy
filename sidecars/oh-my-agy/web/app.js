@@ -26,7 +26,8 @@
         archiveThresholdDays: 7,
         pinProtect: true,
         budgetCap5hM: 4.5,
-        budgetCap7dM: 18.0
+        budgetCap7dM: 18.0,
+        hotUpdateEnabled: true
       },
       lastBackupSummary: "",
       hooksLog: [],
@@ -955,40 +956,64 @@
     );
 
     const upd = uiState.updateInfo;
+    const hotUpdateEnabled = s.hotUpdateEnabled !== false;
     const manifests = uiState.snapshot.manifests || {};
-    const currentVer = manifests["plugin.json"] ? manifests["plugin.json"].version : "1.0.0";
+    const currentVer = manifests["plugin.json"] ? manifests["plugin.json"].version : "1.0.1";
 
     const updateCard = el("div", { className: "aux-card" },
       el("div", { className: "aux-card-head" },
         el("span", { className: "aux-card-title", textContent: t("setUpdateTitle") }),
         el("span", { className: "prov-badge mono", textContent: "v" + currentVer })
       ),
-      upd && upd.installSource === "marketplace"
+      el("div", { className: "setting-row", style: "margin-bottom:6px" },
+        el("label", { className: "strip-pop-left" },
+          el("input", {
+            type: "checkbox",
+            id: "hotUpdateToggleInput",
+            checked: hotUpdateEnabled,
+            onChange: async (e) => {
+              const enabled = e.target.checked;
+              if (!enabled) uiState.updateInfo = null;
+              await saveSettingsPatch({ hotUpdateEnabled: enabled });
+              showToast(t(enabled ? "toastUpdateEnabled" : "toastUpdateDisabled"), "good");
+            }
+          }),
+          el("span", { textContent: t("setUpdateToggleLabel") })
+        )
+      ),
+      !hotUpdateEnabled
+        ? el("div", { className: "subagent-overview", style: "margin-bottom:6px", textContent: t("setUpdateDisabledHint") })
+        : null,
+      hotUpdateEnabled && upd && upd.installSource === "marketplace"
         ? el("div", { className: "subagent-overview", style: "margin-bottom:6px", textContent: t("setUpdateMarketplaceHint") })
         : null,
-      upd && upd.hasUpdate
+      hotUpdateEnabled && upd && upd.hasUpdate
         ? el("div", { className: "subagent-overview", style: "margin-bottom:6px", textContent: t("setUpdateReady") + ": v" + upd.latestVersion })
-        : upd
+        : hotUpdateEnabled && upd && !upd.disabled
           ? el("div", { className: "subagent-overview", style: "margin-bottom:6px", textContent: t("setUpdateUpToDate") + " (v" + (upd.latestVersion || currentVer) + ")" })
           : null,
       el("div", { style: "display:flex;gap:6px;flex-wrap:wrap" },
         el("button", {
           type: "button",
           className: "aux-btn-sm",
-          disabled: uiState.updating,
+          disabled: !hotUpdateEnabled || uiState.updating,
           textContent: t("setUpdateCheckBtn"),
           onClick: async () => {
             try {
               const info = await apiGet("/api/update/check");
               uiState.updateInfo = info;
-              showToast(info.hasUpdate ? t("setUpdateReady") + " v" + info.latestVersion : t("toastUpdateNoNew"), "good");
+              if (info && info.disabled) {
+                showToast(t("toastUpdateDisabled"), "good");
+              } else {
+                showToast(info.hasUpdate ? t("setUpdateReady") + " v" + info.latestVersion : t("toastUpdateNoNew"), "good");
+              }
               renderBody();
             } catch {
               showToast(t("toastUpdateFailed"), "bad");
             }
           }
         }),
-        upd && upd.hasUpdate && upd.installSource !== "marketplace"
+        hotUpdateEnabled && upd && upd.hasUpdate && upd.installSource !== "marketplace"
           ? el("button", {
               type: "button",
               className: "aux-btn-sm is-primary",
@@ -999,7 +1024,13 @@
                 showToast(t("setUpdateApplying"), "good");
                 renderBody();
                 try {
-                  await apiPost("/api/update/apply");
+                  const res = await apiPost("/api/update/apply");
+                  if (res && res.disabled) {
+                    uiState.updating = false;
+                    showToast(t("toastUpdateDisabled"), "good");
+                    renderBody();
+                    return;
+                  }
                   window.setTimeout(() => window.location.reload(), 1500);
                 } catch {
                   uiState.updating = false;

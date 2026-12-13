@@ -105,6 +105,8 @@
   "setCap7dLabel": "7 天上限 (M tokens)",
 
   "setUpdateTitle": "GitHub 一键热更新",
+  "setUpdateToggleLabel": "开启 GitHub 热更新",
+  "setUpdateDisabledHint": "热更新已关闭，开启上方开关后可检查或安装更新。",
   "setUpdateCurrent": "当前版本",
   "setUpdateLatest": "最新版本",
   "setUpdateCheckBtn": "检查更新",
@@ -129,6 +131,8 @@
   "toastUpdateChecked": "版本检查完成",
   "toastUpdateNoNew": "当前已是最新版本",
   "toastUpdateFailed": "检查更新失败",
+  "toastUpdateEnabled": "已开启热更新",
+  "toastUpdateDisabled": "已关闭热更新",
   "toastBlockedAlert": "等待审批：",
   "toastDoneAlert": "已完成："
 }

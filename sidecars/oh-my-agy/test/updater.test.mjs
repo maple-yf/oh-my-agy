@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { DEFAULT_SETTINGS, PluginStore } from '../core/store.mjs';
 import {
   HotUpdater,
   assertAllowedDownloadUrl,
@@ -109,4 +110,26 @@ test('HotUpdater rejects tampered SHA-256, applies verified update, and rolls ba
 
 test('verifySha256 returns false for missing files', () => {
   assert.equal(verifySha256('/nonexistent/file.zip', 'a'.repeat(64)), false);
+});
+
+test('PluginStore persists hotUpdateEnabled toggle independently', () => {
+  assert.equal(DEFAULT_SETTINGS.hotUpdateEnabled, true);
+  const dataDir = mkdtempSync(join(tmpdir(), 'oma-store-upd-'));
+  try {
+    const store = new PluginStore(dataDir);
+    store.load();
+    assert.equal(store.state.settings.hotUpdateEnabled, true);
+
+    store.updateSettings({ hotUpdateEnabled: false });
+    const reloaded = new PluginStore(dataDir);
+    reloaded.load();
+    assert.equal(reloaded.state.settings.hotUpdateEnabled, false);
+
+    reloaded.updateSettings({ hotUpdateEnabled: true });
+    const reEnabled = new PluginStore(dataDir);
+    reEnabled.load();
+    assert.equal(reEnabled.state.settings.hotUpdateEnabled, true);
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
 });

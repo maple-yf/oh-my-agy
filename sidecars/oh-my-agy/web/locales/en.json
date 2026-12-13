@@ -105,6 +105,8 @@
   "setCap7dLabel": "7d Budget Cap (M tokens)",
 
   "setUpdateTitle": "GitHub 1-Click Hot Update",
+  "setUpdateToggleLabel": "Enable GitHub hot updates",
+  "setUpdateDisabledHint": "Hot updates are disabled. Turn on the switch above to check or install updates.",
   "setUpdateCurrent": "Installed",
   "setUpdateLatest": "Latest",
   "setUpdateCheckBtn": "Check for Updates",
@@ -129,6 +131,8 @@
   "toastUpdateChecked": "Update check complete",
   "toastUpdateNoNew": "Already running the latest release",
   "toastUpdateFailed": "Update check failed",
+  "toastUpdateEnabled": "Hot updates enabled",
+  "toastUpdateDisabled": "Hot updates disabled",
   "toastBlockedAlert": "Approval required:",
   "toastDoneAlert": "Turn completed:"
 }

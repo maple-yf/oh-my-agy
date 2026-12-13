@@ -9,7 +9,7 @@ import { PluginStore, readJsonSafe, resolveWithin } from './core/store.mjs';
 import { TelemetryAggregator } from './core/telemetry-aggregator.mjs';
 import { TranscriptTailer } from './core/transcript-tailer.mjs';
 import { NotificationService } from './platform/notifier.mjs';
-import { HotUpdater, checkAndRollbackIfUnhealthy } from './platform/updater.mjs';
+import { HotUpdater, checkAndRollbackIfUnhealthy, detectInstallSource } from './platform/updater.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(__dirname, '..', '..');
@@ -177,10 +177,22 @@ app.api('/api/archive/export', () => {
 }, 'POST');
 
 app.api('/api/update/check', async () => {
+  if (!store.state.settings.hotUpdateEnabled) {
+    return {
+      disabled: true,
+      hasUpdate: false,
+      installSource: detectInstallSource(PLUGIN_ROOT),
+      currentVersion: updater.getCurrentVersion(),
+      latestVersion: updater.getCurrentVersion()
+    };
+  }
   return updater.checkForUpdate();
 }, 'GET');
 
 app.api('/api/update/apply', async () => {
+  if (!store.state.settings.hotUpdateEnabled) {
+    return { applied: false, disabled: true, reason: 'disabled' };
+  }
   return updater.applyUpdate();
 }, 'POST');
 

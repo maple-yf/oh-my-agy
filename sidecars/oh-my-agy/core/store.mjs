@@ -17,7 +17,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   archiveThresholdDays: 7,
   pinProtect: true,
   budgetCap5hM: 4.5,
-  budgetCap7dM: 18.0
+  budgetCap7dM: 18.0,
+  hotUpdateEnabled: true
 });
 
 /**
@@ -153,6 +154,9 @@ export class PluginStore {
     }
     if (Number.isFinite(Number(patch.budgetCap7dM)) && Number(patch.budgetCap7dM) > 0) {
       next.budgetCap7dM = Number(patch.budgetCap7dM);
+    }
+    if (typeof patch.hotUpdateEnabled === 'boolean') {
+      next.hotUpdateEnabled = patch.hotUpdateEnabled;
     }
     this.state.settings = next;
     this.save();

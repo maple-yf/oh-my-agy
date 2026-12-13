@@ -129,7 +129,7 @@
 
 ### 7. 跨平台桌面通知与 GitHub 一键热更新
 - **macOS & Windows 防刷屏提醒**：支持回合完成与工具待审批桌面通知（macOS 原生 `osascript` / Windows PowerShell Toast），按会话维度的节流机制防止高频刷屏。
-- **GitHub 一键热更新**：直接在「设置」页检查 GitHub 最新 Release；针对 GitHub / 本地安装版支持白名单 HTTPS 下载、**`SHA256SUMS` 完整性校验**、**`agy plugin validate --strict` 入库校验**与原子解压替换，配合双次启动健康哨兵实现**异常自动回滚**（官方商店安装版自动引导通过官方商店升级）。
+- **GitHub 一键热更新（含独立开关）**：在「设置」页提供独立的 **「开启 GitHub 热更新」** 开关，关闭时立即拦截所有远端版本检查与下载请求；开启后可检查 GitHub 最新 Release，针对 GitHub / 本地安装版支持白名单 HTTPS 下载、**`SHA256SUMS` 完整性校验**、**`agy plugin validate --strict` 入库校验**与原子解压替换，配合双次启动健康哨兵实现**异常自动回滚**（官方商店安装版自动引导通过官方商店升级）。
 
 ---
 
