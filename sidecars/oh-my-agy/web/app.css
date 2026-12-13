@@ -336,7 +336,7 @@ button, input, select { font-family: inherit; color: inherit; }
   color: var(--aux-muted);
   font-size: 11.5px;
   font-weight: 600;
-  cursor: default;
+  cursor: pointer;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -349,7 +349,7 @@ button, input, select { font-family: inherit; color: inherit; }
 }
 
 .aux-tab-btn[draggable="true"] {
-  cursor: default;
+  cursor: pointer;
   user-select: none;
 }
 
