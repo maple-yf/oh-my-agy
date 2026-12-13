@@ -9,6 +9,7 @@ import { PluginStore, readJsonSafe, resolveWithin } from './core/store.mjs';
 import { TelemetryAggregator } from './core/telemetry-aggregator.mjs';
 import { TranscriptTailer } from './core/transcript-tailer.mjs';
 import { NotificationService } from './platform/notifier.mjs';
+import { HotUpdater, checkAndRollbackIfUnhealthy } from './platform/updater.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(__dirname, '..', '..');
@@ -31,6 +32,7 @@ function readManifests() {
 }
 
 const store = new PluginStore();
+const bootHealth = checkAndRollbackIfUnhealthy(store.dataDir, PLUGIN_ROOT);
 store.load();
 
 const forecaster = new QuotaForecaster(store.state.quotaBuckets);
@@ -38,6 +40,7 @@ const aggregator = new TelemetryAggregator(store.state.conversations, forecaster
 const archiveService = new ArchiveBackupService();
 const tailer = new TranscriptTailer();
 const notifier = new NotificationService();
+const updater = new HotUpdater({ pluginRoot: PLUGIN_ROOT, dataDir: store.dataDir });
 const eventsPath = resolveWithin(store.dataDir, 'events/events.ndjson');
 const archiveDir = resolveWithin(store.dataDir, 'archives');
 
@@ -173,6 +176,14 @@ app.api('/api/archive/export', () => {
   return { ok: true, ...res };
 }, 'POST');
 
+app.api('/api/update/check', async () => {
+  return updater.checkForUpdate();
+}, 'GET');
+
+app.api('/api/update/apply', async () => {
+  return updater.applyUpdate();
+}, 'POST');
+
 if (existsSync(eventsPath)) {
   syncIncrementalState(Date.now(), { suppressNotify: true });
 }
@@ -186,3 +197,4 @@ const timer = setInterval(() => {
 timer.unref();
 
 app.run();
+bootHealth.markHealthy();
