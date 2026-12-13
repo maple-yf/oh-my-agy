@@ -79,7 +79,7 @@ export function readJsonSafe(filePath, fallback) {
  */
 export function createDefaultState() {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     settings: {
       ...DEFAULT_SETTINGS,
       stripOrder: DEFAULT_SETTINGS.stripOrder.slice(),
@@ -112,9 +112,9 @@ export class PluginStore {
     }
     const base = createDefaultState();
     const s = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
-    const isCurrentSchema = Number(raw.schemaVersion) >= 2;
+    const isCurrentSchema = Number(raw.schemaVersion) >= 3;
     this.state = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       settings: {
         ...base.settings,
         ...s,

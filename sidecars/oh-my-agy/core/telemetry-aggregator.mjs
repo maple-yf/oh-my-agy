@@ -1,4 +1,19 @@
 /**
+ * Infer a model's context window capacity (in tokens) from its identifier.
+ */
+export function inferContextWindowMax(modelName) {
+  const name = String(modelName || '').trim().toLowerCase();
+  if (!name || name === 'auto') return 1_000_000;
+  if (name.includes('gemini')) return 1_000_000;
+  if (name.includes('claude')) return name.includes('1m') ? 1_000_000 : 200_000;
+  if (name.includes('gpt-5') || name.includes('gpt5')) return 400_000;
+  if (name.includes('gpt-4.1') || name.includes('gpt4.1')) return 1_000_000;
+  if (name.includes('gpt-') || /\bo[134](?:\b|-)/.test(name)) return 200_000;
+  if (name.includes('kimi') || name.includes('qwen') || name.includes('deepseek')) return 128_000;
+  return 200_000;
+}
+
+/**
  * Compute agent breakdown, model breakdown (token-weighted speed & share %),
  * context breakdown, and stage distribution for one conversation.
  */
@@ -74,9 +89,34 @@ export function aggregateConversationUsage(conv) {
       };
     });
 
-  const ctxMax = Math.max(1, Number(conv.contextMax) || 200000);
+  const ctxMax = Math.max(1, Number(conv.contextMax) || inferContextWindowMax(conv.modelName));
   const ctxUsed = Math.max(0, Number(conv.contextUsed) || 0);
   const contextPct = Number(Math.min(100, (ctxUsed / ctxMax) * 100).toFixed(1));
+
+  const mainModels = hasModelStats
+    ? modelStatsEntries
+        .map(([model, st]) => ({ model, tokens: Math.max(0, Number(st?.tokens) || 0) }))
+        .filter((m) => m.tokens > 0 || modelStatsEntries.length === 1)
+        .sort((a, b) => b.tokens - a.tokens)
+    : (conv.modelName ? [{ model: conv.modelName, tokens: mainAgentTokens }] : []);
+
+  const convStages = conv.stages || {};
+  const stages = {
+    planning: Math.max(0, Number(convStages.planning) || 0),
+    research: Math.max(0, Number(convStages.research) || 0),
+    coding: Math.max(0, Number(convStages.coding) || 0),
+    verification: Math.max(0, Number(convStages.verification) || 0)
+  };
+  for (const sub of subagents) {
+    if (sub?.stages && typeof sub.stages === 'object') {
+      stages.planning += Math.max(0, Number(sub.stages.planning) || 0);
+      stages.research += Math.max(0, Number(sub.stages.research) || 0);
+      stages.coding += Math.max(0, Number(sub.stages.coding) || 0);
+      stages.verification += Math.max(0, Number(sub.stages.verification) || 0);
+    } else if (hasModelStats && (Number(sub?.tokens) || 0) > 0) {
+      stages.research += Math.max(0, Number(sub.tokens) || 0);
+    }
+  }
 
   return {
     mainAgentTokens,
@@ -84,6 +124,8 @@ export function aggregateConversationUsage(conv) {
     grandTotal: rawGrandTotal,
     mainSharePct: rawGrandTotal > 0 ? Number(((mainAgentTokens / grandTotalDiv) * 100).toFixed(1)) : 0,
     contextPct,
+    mainModels,
+    stages,
     modelUsage
   };
 }
@@ -109,7 +151,7 @@ export function createConversationRecord(id, overrides = {}) {
     totalTokens: Number(overrides.totalTokens) || 0,
     tokPerSec: Number(overrides.tokPerSec) || 0,
     contextUsed: Number(overrides.contextUsed) || 0,
-    contextMax: Number(overrides.contextMax) || 200000,
+    contextMax: Number(overrides.contextMax) || inferContextWindowMax(overrides.modelName),
     phase: overrides.phase || '',
     transcriptPath: overrides.transcriptPath || null,
     breakdown: {
@@ -159,7 +201,10 @@ export class TelemetryAggregator {
     conv.lastActivityAt = ts;
     conv.inactiveDays = 0;
     if (ev.workspaceName) conv.workspace = ev.workspaceName;
-    if (ev.modelName && ev.modelName !== 'auto') conv.modelName = ev.modelName;
+    if (ev.modelName && ev.modelName !== 'auto') {
+      conv.modelName = ev.modelName;
+      conv.contextMax = inferContextWindowMax(ev.modelName);
+    }
     if (ev.transcriptPath) conv.transcriptPath = ev.transcriptPath;
 
     if (ev.event === 'SessionStart') {
@@ -193,7 +238,12 @@ export class TelemetryAggregator {
     if (delta.titleHint && (!conv.title || conv.title.startsWith('Conversation '))) {
       conv.title = delta.titleHint;
     }
-    if (delta.modelName && delta.modelName !== 'auto') conv.modelName = delta.modelName;
+    if (delta.modelName && delta.modelName !== 'auto') {
+      conv.modelName = delta.modelName;
+      conv.contextMax = Number(delta.contextMax) || inferContextWindowMax(delta.modelName);
+    } else if (Number(delta.contextMax) > 0) {
+      conv.contextMax = Number(delta.contextMax);
+    }
     if (delta.phaseHint) conv.phase = delta.phaseHint;
 
     const u = delta.usage;
@@ -203,7 +253,7 @@ export class TelemetryAggregator {
       conv.breakdown.history += u.history;
       conv.breakdown.tools += u.tools;
       conv.breakdown.output += u.output;
-      conv.contextUsed = Math.min(conv.contextMax, Math.max(0, u.input + u.output));
+      conv.contextUsed = Math.max(0, u.input + u.output);
 
       const stageKey = (delta.phaseHint || conv.phase || 'coding').toLowerCase();
       if (Object.prototype.hasOwnProperty.call(conv.stages, stageKey)) {
@@ -337,6 +387,9 @@ export class TelemetryAggregator {
           }
           if (child.modelStats && Object.keys(child.modelStats).length > 0) {
             sub.modelStats = child.modelStats;
+          }
+          if (child.stages && typeof child.stages === 'object') {
+            sub.stages = { ...child.stages };
           }
         } else if (conv.status === 'done' && sub.status === 'working') {
           sub.status = 'done';

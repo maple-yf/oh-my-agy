@@ -130,14 +130,14 @@ test('hooks/observe.mjs executes quickly, appends events, and handles 0-token Pr
   }
 });
 
-test('PluginStore persists tailerCursors (v2) and resets legacy v1 inflated telemetry on load', () => {
+test('PluginStore persists tailerCursors (v3) and resets legacy v2/v1 inflated telemetry on load', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'oma-migrate-'));
   try {
     const store = new PluginStore(dataDir);
     writeFileSync(
       store.statePath,
       JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         settings: { lang: 'zh-CN', budgetCap5hM: 9.0 },
         lastBackupSummary: 'archive-backup-2026-12-13.json (1 sessions)',
         conversations: { c1: { id: 'c1', totalTokens: 99_999_999 } },
@@ -148,7 +148,7 @@ test('PluginStore persists tailerCursors (v2) and resets legacy v1 inflated tele
     );
 
     const loaded = store.load();
-    assert.equal(loaded.schemaVersion, 2);
+    assert.equal(loaded.schemaVersion, 3);
     assert.equal(loaded.settings.lang, 'zh-CN');
     assert.equal(loaded.settings.budgetCap5hM, 9.0);
     assert.equal(loaded.lastBackupSummary, 'archive-backup-2026-12-13.json (1 sessions)');

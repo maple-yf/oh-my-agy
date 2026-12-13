@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TelemetryAggregator, aggregateConversationUsage, createConversationRecord } from '../core/telemetry-aggregator.mjs';
+import { TelemetryAggregator, aggregateConversationUsage, createConversationRecord, inferContextWindowMax } from '../core/telemetry-aggregator.mjs';
 import { QuotaForecaster } from '../core/quota-forecaster.mjs';
 
 test('aggregateConversationUsage splits Main/Subagent and computes token-weighted model speed', () => {
@@ -160,4 +160,38 @@ test('TelemetryAggregator tracks per-model usage and syncs real subagent transcr
   });
   assert.equal(agg.conversations['unrelated-1'].subagents.length, 0);
   assert.equal(agg.conversations['child-1'].parentConversationId, 'parent-1');
+
+  // Stage totals include both main and subagent stages and equal grandTotal
+  const stageTotal =
+    parentSummary.derived.stages.planning +
+    parentSummary.derived.stages.research +
+    parentSummary.derived.stages.coding +
+    parentSummary.derived.stages.verification;
+  assert.equal(stageTotal, parentSummary.derived.grandTotal);
+  assert.equal(parentSummary.derived.stages.research, 15_000);
+  assert.deepEqual(parentSummary.derived.mainModels, [
+    { model: 'model-beta', tokens: 20_000 },
+    { model: 'model-alpha', tokens: 10_000 }
+  ]);
+});
+
+test('inferContextWindowMax assigns accurate limits and avoids clamping Gemini >200k turns', () => {
+  assert.equal(inferContextWindowMax('gemini-4-neon-medium'), 1_000_000);
+  assert.equal(inferContextWindowMax('gemini-4-hydrogen-xhigh'), 1_000_000);
+  assert.equal(inferContextWindowMax('claude-sonnet-4-5'), 200_000);
+  assert.equal(inferContextWindowMax('claude-sonnet-4-5-1m'), 1_000_000);
+  assert.equal(inferContextWindowMax('gpt-5.2'), 400_000);
+
+  const agg = new TelemetryAggregator({});
+  agg.applyHookEvent({ ts: 1000, event: 'SessionStart', conversationId: 'gem-1', modelName: 'gemini-4-neon-medium' });
+  agg.applyTranscriptDelta('gem-1', {
+    ts: 2000,
+    modelName: 'gemini-4-neon-medium',
+    usage: { total: 245_000, input: 240_000, output: 5_000, system: 20_000, history: 220_000, tools: 0 }
+  });
+
+  const summary = agg.buildSummaryList(3000)[0];
+  assert.equal(summary.contextMax, 1_000_000);
+  assert.equal(summary.contextUsed, 245_000);
+  assert.equal(summary.derived.contextPct, 24.5);
 });

@@ -565,21 +565,43 @@
       );
     };
 
+    const formatModelStatsLine = (modelsList, fallbackModel) => {
+      if (Array.isArray(modelsList) && modelsList.length > 1) {
+        return modelsList.map((m) => m.model + " (" + formatCompactK(m.tokens) + ")").join(" + ");
+      }
+      if (Array.isArray(modelsList) && modelsList.length === 1) {
+        return modelsList[0].model || fallbackModel || "--";
+      }
+      return fallbackModel || "--";
+    };
+
+    const mainModels = derived.mainModels || (conv.modelStats
+      ? Object.entries(conv.modelStats)
+          .map(([model, st]) => ({ model, tokens: Number(st && st.tokens) || 0 }))
+          .sort((a, b) => b.tokens - a.tokens)
+      : []);
+
     const agentRows = [
       buildAgentRow({
         name: conv.title,
         roleLabel: t("mainAgentLabel"),
         isMain: true,
-        modelLine: conv.modelName || "--",
+        modelLine: formatModelStatsLine(mainModels, conv.modelName),
         tokens: derived.mainAgentTokens,
         sharePct: derived.mainSharePct.toFixed(1)
       }),
-      ...subs.map((sub) =>
-        buildAgentRow({
+      ...subs.map((sub) => {
+        const subModels = sub.modelStats
+          ? Object.entries(sub.modelStats)
+              .map(([model, st]) => ({ model, tokens: Number(st && st.tokens) || 0 }))
+              .sort((a, b) => b.tokens - a.tokens)
+          : [];
+        const subModelLine = (subModels.length > 1 ? formatModelStatsLine(subModels, sub.model) : (sub.model || "--")) + " · " + (sub.effort || "Default");
+        return buildAgentRow({
           name: sub.name,
           roleLabel: t("subagentRoleBadge"),
           isMain: false,
-          modelLine: (sub.model || "--") + " · " + (sub.effort || "Default"),
+          modelLine: subModelLine,
           tokens: sub.tokens,
           sharePct: (((Number(sub.tokens) || 0) / grandTotal) * 100).toFixed(1),
           onClick: () => {
@@ -587,8 +609,8 @@
             renderTabs();
             renderBody();
           }
-        })
-      )
+        });
+      })
     ];
 
     const agentUsageCard = el("div", { className: "aux-card" },
@@ -631,12 +653,12 @@
           )
     );
 
-    const st = conv.stages || { planning: 0, research: 0, coding: 0, verification: 0 };
+    const st = derived.stages || conv.stages || { planning: 0, research: 0, coding: 0, verification: 0 };
     const maxStage = Math.max(1, st.planning, st.research, st.coding, st.verification);
     const stageCard = el("div", { className: "aux-card" },
       el("div", { className: "aux-card-head" },
         el("span", { className: "aux-card-title", textContent: t("stagesCardTitle") }),
-        el("span", { className: "tabular prov-badge", textContent: formatCompactK(conv.totalTokens) })
+        el("span", { className: "tabular prov-badge", textContent: formatCompactK(totalShown) })
       ),
       [
         { label: t("stagePlanning"), val: st.planning, fill: "" },

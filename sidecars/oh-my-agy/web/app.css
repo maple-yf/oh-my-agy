@@ -799,6 +799,9 @@ button.agent-usage-row:hover { border-color: var(--aux-accent); }
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--aux-muted);
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
 }
 
 .bar-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }

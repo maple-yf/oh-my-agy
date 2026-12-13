@@ -180,6 +180,13 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   const agg = new TelemetryAggregator({}, forecaster);
   agg.applyHookEvent({ ts: now - 5000, event: 'SessionStart', conversationId: 'conv-live', workspaceName: 'oh-my-agy', modelName: 'gemini-4-neon-medium' });
   agg.applyTranscriptDelta('conv-live', {
+    ts: now - 4000,
+    modelName: 'gemini-4-hydrogen-xhigh',
+    phaseHint: 'Planning',
+    tokPerSec: 110,
+    usage: { total: 20000, input: 18000, output: 2000, system: 10000, history: 8000, tools: 0 }
+  });
+  agg.applyTranscriptDelta('conv-live', {
     ts: now - 3000,
     modelName: 'gemini-4-neon-medium',
     phaseHint: 'Coding',
@@ -276,7 +283,15 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   assert.equal(byId.get('auxTabBar').children.length, 4);
   assert.ok(byId.get('auxBody').children.length > 0);
   assert.match(byId.get('auxBody').textContent, /gemini-4-neon-medium/);
-  assert.match(byId.get('auxBody').textContent, /54\.0k/);
+  assert.match(byId.get('auxBody').textContent, /74\.0k/);
+  assert.match(byId.get('auxBody').textContent, /1\.0M/);
+
+  // Telemetry tab (index 2): verify both main Orchestrator models and aligned stage total
+  await byId.get('auxTabBar').children[2].click();
+  const telText = byId.get('auxBody').textContent;
+  assert.match(telText, /gemini-4-neon-medium \(42\.0k\) \+ gemini-4-hydrogen-xhigh \(20\.0k\)/);
+  assert.match(telText, /合计 74\.0k/);
+  assert.match(telText, /各阶段 Token74\.0k/);
 
   for (let i = 0; i < 4; i++) {
     await byId.get('auxTabBar').children[i].click();
