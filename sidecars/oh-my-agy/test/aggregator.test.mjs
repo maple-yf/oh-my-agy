@@ -176,8 +176,9 @@ test('TelemetryAggregator tracks per-model usage and syncs real subagent transcr
 });
 
 test('inferContextWindowMax assigns accurate limits and avoids clamping Gemini >200k turns', () => {
-  assert.equal(inferContextWindowMax('gemini-4-neon-medium'), 1_000_000);
-  assert.equal(inferContextWindowMax('gemini-4-hydrogen-xhigh'), 1_000_000);
+  assert.equal(inferContextWindowMax('gemini-4-neon-medium'), 512_000);
+  assert.equal(inferContextWindowMax('gemini-4-hydrogen-xhigh'), 512_000);
+  assert.equal(inferContextWindowMax('claude-sonnet-5-5-medium'), 512_000);
   assert.equal(inferContextWindowMax('claude-sonnet-4-5'), 200_000);
   assert.equal(inferContextWindowMax('claude-sonnet-4-5-1m'), 1_000_000);
   assert.equal(inferContextWindowMax('gpt-5.2'), 400_000);
@@ -187,11 +188,11 @@ test('inferContextWindowMax assigns accurate limits and avoids clamping Gemini >
   agg.applyTranscriptDelta('gem-1', {
     ts: 2000,
     modelName: 'gemini-4-neon-medium',
-    usage: { total: 245_000, input: 240_000, output: 5_000, system: 20_000, history: 220_000, tools: 0 }
+    usage: { total: 256_000, input: 251_000, output: 5_000, system: 20_000, history: 231_000, tools: 0 }
   });
 
   const summary = agg.buildSummaryList(3000)[0];
-  assert.equal(summary.contextMax, 1_000_000);
-  assert.equal(summary.contextUsed, 245_000);
-  assert.equal(summary.derived.contextPct, 24.5);
+  assert.equal(summary.contextMax, 512_000);
+  assert.equal(summary.contextUsed, 256_000);
+  assert.equal(summary.derived.contextPct, 50.0);
 });

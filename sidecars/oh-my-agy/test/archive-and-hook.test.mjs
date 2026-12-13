@@ -130,14 +130,14 @@ test('hooks/observe.mjs executes quickly, appends events, and handles 0-token Pr
   }
 });
 
-test('PluginStore persists tailerCursors (v4), upgrades legacy default caps, and preserves custom caps', () => {
+test('PluginStore persists tailerCursors (v5), upgrades legacy default caps, and preserves custom caps', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'oma-migrate-'));
   try {
     const store = new PluginStore(dataDir);
     writeFileSync(
       store.statePath,
       JSON.stringify({
-        schemaVersion: 3,
+        schemaVersion: 4,
         settings: { lang: 'zh-CN', budgetCap5hM: 4.5, budgetCap7dM: 18 },
         lastBackupSummary: 'archive-backup-2026-12-13.json (1 sessions)',
         conversations: { c1: { id: 'c1', totalTokens: 99_999_999 } },
@@ -148,7 +148,7 @@ test('PluginStore persists tailerCursors (v4), upgrades legacy default caps, and
     );
 
     const loaded = store.load();
-    assert.equal(loaded.schemaVersion, 4);
+    assert.equal(loaded.schemaVersion, 5);
     assert.equal(loaded.settings.lang, 'zh-CN');
     assert.equal(loaded.settings.budgetCap5hM, 25);
     assert.equal(loaded.settings.budgetCap7dM, 120);

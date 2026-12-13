@@ -102,7 +102,7 @@ export function readJsonSafe(filePath, fallback) {
  */
 export function createDefaultState() {
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     settings: {
       ...DEFAULT_SETTINGS,
       tabOrder: DEFAULT_TAB_ORDER.slice(),
@@ -136,7 +136,7 @@ export class PluginStore {
     }
     const base = createDefaultState();
     const s = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
-    const isCurrentSchema = Number(raw.schemaVersion) >= 4;
+    const isCurrentSchema = Number(raw.schemaVersion) >= 5;
     const mergedSettings = {
       ...base.settings,
       ...s,
@@ -152,7 +152,7 @@ export class PluginStore {
       mergedSettings.budgetCap7dM = base.settings.budgetCap7dM;
     }
     this.state = {
-      schemaVersion: 4,
+      schemaVersion: 5,
       settings: mergedSettings,
       activeConvId: typeof raw.activeConvId === 'string' ? raw.activeConvId : null,
       lastBackupSummary: typeof raw.lastBackupSummary === 'string' ? raw.lastBackupSummary : '',

@@ -290,7 +290,7 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   assert.ok(byId.get('auxBody').children.length > 0);
   assert.match(byId.get('auxBody').textContent, /gemini-4-neon-medium/);
   assert.match(byId.get('auxBody').textContent, /74\.0k/);
-  assert.match(byId.get('auxBody').textContent, /1\.0M/);
+  assert.match(byId.get('auxBody').textContent, /512\.0k/);
 
   // Telemetry tab (index 2): verify both main Orchestrator models, aligned stage total, and real ETA
   await byId.get('auxTabBar').children[2].click();

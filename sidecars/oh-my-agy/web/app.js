@@ -401,7 +401,7 @@
 
     const derived = conv.derived || {};
     const totalTokens = derived.grandTotal !== undefined ? derived.grandTotal : (conv.totalTokens || 0);
-    const ctxMax = Math.max(1, Number(conv.contextMax) || 200000);
+    const ctxMax = Math.max(1, Number(conv.contextMax) || 512000);
     const ctxUsed = Math.max(0, Number(conv.contextUsed) || 0);
     const ctxPct = derived.contextPct !== undefined
       ? Number(derived.contextPct)

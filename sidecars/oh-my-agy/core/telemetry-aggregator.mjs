@@ -3,9 +3,13 @@
  */
 export function inferContextWindowMax(modelName) {
   const name = String(modelName || '').trim().toLowerCase();
-  if (!name || name === 'auto') return 1_000_000;
-  if (name.includes('gemini')) return 1_000_000;
-  if (name.includes('claude')) return name.includes('1m') ? 1_000_000 : 200_000;
+  if (!name || name === 'auto') return 512_000;
+  if (name.includes('gemini')) return 512_000;
+  if (name.includes('claude')) {
+    if (name.includes('1m')) return 1_000_000;
+    if (name.includes('5-5') || name.includes('5.5')) return 512_000;
+    return 200_000;
+  }
   if (name.includes('gpt-5') || name.includes('gpt5')) return 400_000;
   if (name.includes('gpt-4.1') || name.includes('gpt4.1')) return 1_000_000;
   if (name.includes('gpt-') || /\bo[134](?:\b|-)/.test(name)) return 200_000;
