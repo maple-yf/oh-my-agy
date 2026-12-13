@@ -125,6 +125,20 @@ export class QuotaForecaster {
     return Array.from(this.buckets.values()).sort((a, b) => a.ts - b.ts);
   }
 
+  mergeBuckets(buckets = []) {
+    for (const b of buckets) {
+      if (!b || !Number.isFinite(b.ts) || !Number.isFinite(b.tokens) || b.tokens <= 0) continue;
+      const cur = this.buckets.get(b.ts) || { ts: b.ts, tokens: 0, byModel: {} };
+      cur.tokens += b.tokens;
+      if (b.byModel && typeof b.byModel === 'object') {
+        for (const [m, t] of Object.entries(b.byModel)) {
+          cur.byModel[m] = (cur.byModel[m] || 0) + (Number(t) || 0);
+        }
+      }
+      this.buckets.set(b.ts, cur);
+    }
+  }
+
   sumSince(cutoffMs, nowMs) {
     let total = 0;
     let earliest = Infinity;
@@ -139,8 +153,8 @@ export class QuotaForecaster {
 
   getSnapshot(nowMs, caps = {}) {
     this.prune(nowMs);
-    const cap5h = Math.max(0.1, Number(caps.budgetCap5hM) || 4.5) * 1_000_000;
-    const cap7d = Math.max(0.1, Number(caps.budgetCap7dM) || 18.0) * 1_000_000;
+    const cap5h = Math.max(0.1, Number(caps.budgetCap5hM) || 25.0) * 1_000_000;
+    const cap7d = Math.max(0.1, Number(caps.budgetCap7dM) || 120.0) * 1_000_000;
 
     const w5h = this.sumSince(nowMs - FIVE_HOURS_MS, nowMs);
     const recent1h = this.sumSince(nowMs - ONE_HOUR_MS, nowMs);

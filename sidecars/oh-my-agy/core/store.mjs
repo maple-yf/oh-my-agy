@@ -16,8 +16,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   },
   archiveThresholdDays: 7,
   pinProtect: true,
-  budgetCap5hM: 4.5,
-  budgetCap7dM: 18.0,
+  budgetCap5hM: 25.0,
+  budgetCap7dM: 120.0,
+  contextMaxOverrideK: 0,
   hotUpdateEnabled: true
 });
 
@@ -79,7 +80,7 @@ export function readJsonSafe(filePath, fallback) {
  */
 export function createDefaultState() {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     settings: {
       ...DEFAULT_SETTINGS,
       stripOrder: DEFAULT_SETTINGS.stripOrder.slice(),
@@ -112,18 +113,23 @@ export class PluginStore {
     }
     const base = createDefaultState();
     const s = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
-    const isCurrentSchema = Number(raw.schemaVersion) >= 3;
+    const isCurrentSchema = Number(raw.schemaVersion) >= 4;
+    const mergedSettings = {
+      ...base.settings,
+      ...s,
+      stripOrder: Array.isArray(s.stripOrder) && s.stripOrder.length ? s.stripOrder : base.settings.stripOrder,
+      stripVisible: {
+        ...base.settings.stripVisible,
+        ...(s.stripVisible && typeof s.stripVisible === 'object' ? s.stripVisible : {})
+      }
+    };
+    if (!isCurrentSchema && Number(s.budgetCap5hM) === 4.5 && Number(s.budgetCap7dM) === 18) {
+      mergedSettings.budgetCap5hM = base.settings.budgetCap5hM;
+      mergedSettings.budgetCap7dM = base.settings.budgetCap7dM;
+    }
     this.state = {
-      schemaVersion: 3,
-      settings: {
-        ...base.settings,
-        ...s,
-        stripOrder: Array.isArray(s.stripOrder) && s.stripOrder.length ? s.stripOrder : base.settings.stripOrder,
-        stripVisible: {
-          ...base.settings.stripVisible,
-          ...(s.stripVisible && typeof s.stripVisible === 'object' ? s.stripVisible : {})
-        }
-      },
+      schemaVersion: 4,
+      settings: mergedSettings,
       activeConvId: typeof raw.activeConvId === 'string' ? raw.activeConvId : null,
       lastBackupSummary: typeof raw.lastBackupSummary === 'string' ? raw.lastBackupSummary : '',
       conversations: isCurrentSchema && raw.conversations && typeof raw.conversations === 'object' ? raw.conversations : {},
@@ -157,6 +163,9 @@ export class PluginStore {
     }
     if (Number.isFinite(Number(patch.budgetCap7dM)) && Number(patch.budgetCap7dM) > 0) {
       next.budgetCap7dM = Number(patch.budgetCap7dM);
+    }
+    if (Number.isFinite(Number(patch.contextMaxOverrideK)) && Number(patch.contextMaxOverrideK) >= 0) {
+      next.contextMaxOverrideK = Math.round(Number(patch.contextMaxOverrideK));
     }
     if (typeof patch.hotUpdateEnabled === 'boolean') {
       next.hotUpdateEnabled = patch.hotUpdateEnabled;

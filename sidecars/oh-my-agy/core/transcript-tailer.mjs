@@ -32,10 +32,19 @@ function extractUsage(entry) {
     const output = Number(raw.candidatesTokenCount ?? raw.completion_tokens ?? raw.outputTokens ?? raw.output_tokens ?? 0) || 0;
     const system = Number(raw.systemTokenCount ?? raw.system_tokens ?? 0) || 0;
     const tools = Number(raw.toolTokenCount ?? raw.tool_tokens ?? 0) || 0;
+    const cached = Number(
+      raw.cachedContentTokenCount ??
+      raw.cached_content_token_count ??
+      raw.cacheReadInputTokens ??
+      raw.cache_read_input_tokens ??
+      raw.cache_read_tokens ??
+      0
+    ) || 0;
     const totalRaw = Number(raw.totalTokenCount ?? raw.total_tokens ?? raw.totalTokens ?? 0) || 0;
     const total = totalRaw > 0 ? totalRaw : input + output;
     const history = Math.max(0, input - system - tools);
-    return { total, input, output, system, history, tools };
+    const quotaTokens = cached > 0 ? Math.max(0, Math.round(total - cached * 0.9)) : total;
+    return { total, input, output, system, history, tools, quotaTokens };
   }
 
   if (hasFiniteField(entry, ['input_tokens', 'cache_read_tokens', 'output_tokens'])) {
@@ -48,10 +57,11 @@ function extractUsage(entry) {
     const system = stepIdx === 1 ? freshInput : 0;
     const history = cacheRead;
     const tools = stepIdx === 1 ? 0 : freshInput;
-    return { total, input, output, system, history, tools };
+    const quotaTokens = Math.round(freshInput + output + cacheRead * 0.1);
+    return { total, input, output, system, history, tools, quotaTokens };
   }
 
-  return { total: 0, input: 0, output: 0, system: 0, history: 0, tools: 0 };
+  return { total: 0, input: 0, output: 0, system: 0, history: 0, tools: 0, quotaTokens: 0 };
 }
 
 function extractTitleHint(obj) {
@@ -187,12 +197,29 @@ export function parseTranscriptLine(line) {
     ? Math.round((usage.output * 1000) / durationMs)
     : Number(obj.tokPerSec || 0) || 0;
 
+  const rawCtxMax =
+    obj.contextMax ??
+    obj.context_max ??
+    obj.contextWindow ??
+    obj.context_window ??
+    obj.maxContextTokens ??
+    obj.max_context_tokens ??
+    obj.maxInputTokens;
+  const contextMax =
+    rawCtxMax !== undefined &&
+    rawCtxMax !== null &&
+    Number.isFinite(Number(rawCtxMax)) &&
+    Number(rawCtxMax) > 0
+      ? Number(rawCtxMax)
+      : null;
+
   const rawStepIdx = obj.stepIdx ?? obj.step_index;
   return {
     ts: Number.isFinite(tsParsed) ? tsParsed : Date.now(),
     stepIdx: rawStepIdx !== undefined && rawStepIdx !== null && Number.isFinite(Number(rawStepIdx)) ? Number(rawStepIdx) : null,
     role: obj.role || obj.type || null,
     modelName: obj.modelName || obj.model || null,
+    contextMax,
     titleHint: extractTitleHint(obj),
     usage,
     tokPerSec,

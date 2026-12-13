@@ -80,6 +80,7 @@
   "quotaProvenance": "纯本地估算",
   "quota5hTitle": "5 小时",
   "quota7dTitle": "7 天",
+  "quotaUsed": "已用",
   "quotaRemaining": "剩余",
   "quotaBurnRate": "消耗速率",
   "quotaEtaPrefix": "预计耗尽",
@@ -103,6 +104,7 @@
   "setBudgetTitle": "本地额度上限",
   "setCap5hLabel": "5 小时上限 (M tokens)",
   "setCap7dLabel": "7 天上限 (M tokens)",
+  "setContextCapLabel": "上下文上限 (k, 0=自动)",
 
   "setUpdateTitle": "GitHub 一键热更新",
   "setUpdateToggleLabel": "开启 GitHub 热更新",
@@ -121,7 +123,6 @@
   "copyManifestBtn": "复制 JSON",
 
   "compliancePill": "官方插件 API · 零封号风险",
-  "footerMeta": "$PLUGIN_DATA · 0fps Idle",
 
   "toastThemeChanged": "面板主题已切换",
   "toastStripReset": "状态条已恢复默认",

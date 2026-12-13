@@ -403,12 +403,6 @@ button, input, select { font-family: inherit; color: inherit; }
   background: var(--aux-good);
 }
 
-.aux-footer-meta {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--aux-faint);
-}
-
 .aux-card {
   background: var(--aux-surface);
   border: 1px solid var(--aux-border);

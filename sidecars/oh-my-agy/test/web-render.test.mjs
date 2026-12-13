@@ -160,7 +160,6 @@ function createMockDom() {
     'auxTabBar',
     'auxBody',
     'compliancePillText',
-    'footerMetaText',
     'toastStack'
   ]) {
     new FakeNode('div', id);
@@ -173,7 +172,11 @@ function createMockDom() {
 test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceErrors across locales', async () => {
   const enDict = JSON.parse(readFileSync(resolve(WEB_DIR, 'locales/en.json'), 'utf8'));
   const zhDict = JSON.parse(readFileSync(resolve(WEB_DIR, 'locales/zh-CN.json'), 'utf8'));
+  const htmlSource = readFileSync(resolve(WEB_DIR, 'index.html'), 'utf8');
   const appSource = readFileSync(resolve(WEB_DIR, 'app.js'), 'utf8');
+
+  assert.equal(htmlSource.includes('footerMetaText'), false);
+  assert.equal(htmlSource.includes('$PLUGIN_DATA'), false);
 
   const now = Date.now();
   const forecaster = new QuotaForecaster();
@@ -184,14 +187,14 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
     modelName: 'gemini-4-hydrogen-xhigh',
     phaseHint: 'Planning',
     tokPerSec: 110,
-    usage: { total: 20000, input: 18000, output: 2000, system: 10000, history: 8000, tools: 0 }
+    usage: { total: 20000, input: 18000, output: 2000, system: 10000, history: 8000, tools: 0, quotaTokens: 1200000 }
   });
   agg.applyTranscriptDelta('conv-live', {
     ts: now - 3000,
     modelName: 'gemini-4-neon-medium',
     phaseHint: 'Coding',
     tokPerSec: 85,
-    usage: { total: 42000, input: 38000, output: 4000, system: 10000, history: 25000, tools: 3000 },
+    usage: { total: 42000, input: 38000, output: 4000, system: 10000, history: 25000, tools: 3000, quotaTokens: 1800000 },
     toolNames: ['invoke_subagent'],
     subagentSpawn: { conversationId: null, name: 'Repo Inspector', role: 'Research', model: 'inherit', promptPreview: 'Inspect files' }
   });
@@ -219,8 +222,9 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
     stripVisible: { context: true, quota5h: true, quota7d: true, speed: true, model: true },
     archiveThresholdDays: 7,
     pinProtect: true,
-    budgetCap5hM: 4.5,
-    budgetCap7dM: 18.0,
+    budgetCap5hM: 25.0,
+    budgetCap7dM: 120.0,
+    contextMaxOverrideK: 0,
     hotUpdateEnabled: true
   };
 
@@ -286,12 +290,14 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   assert.match(byId.get('auxBody').textContent, /74\.0k/);
   assert.match(byId.get('auxBody').textContent, /1\.0M/);
 
-  // Telemetry tab (index 2): verify both main Orchestrator models and aligned stage total
+  // Telemetry tab (index 2): verify both main Orchestrator models, aligned stage total, and real ETA
   await byId.get('auxTabBar').children[2].click();
   const telText = byId.get('auxBody').textContent;
   assert.match(telText, /gemini-4-neon-medium \(42\.0k\) \+ gemini-4-hydrogen-xhigh \(20\.0k\)/);
   assert.match(telText, /合计 74\.0k/);
   assert.match(telText, /各阶段 Token74\.0k/);
+  assert.match(telText, /已用: 3\.0M \/ 25\.0M/);
+  assert.match(telText, /预计耗尽: \d+h \d{2}m/);
 
   for (let i = 0; i < 4; i++) {
     await byId.get('auxTabBar').children[i].click();

@@ -291,7 +291,8 @@ export class TelemetryAggregator {
       conv.modelStats[modelKey] = curModel;
 
       if (this.quotaForecaster) {
-        this.quotaForecaster.recordUsage(delta.ts || Date.now(), u.total, modelKey);
+        const quotaTokens = Number(u.quotaTokens) > 0 ? Number(u.quotaTokens) : u.total;
+        this.quotaForecaster.recordUsage(delta.ts || Date.now(), quotaTokens, modelKey);
       }
     }
 

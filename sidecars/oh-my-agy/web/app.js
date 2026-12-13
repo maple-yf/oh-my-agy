@@ -22,8 +22,9 @@
         stripVisible: { context: true, quota5h: true, quota7d: true, speed: true, model: true },
         archiveThresholdDays: 7,
         pinProtect: true,
-        budgetCap5hM: 4.5,
-        budgetCap7dM: 18.0,
+        budgetCap5hM: 25.0,
+        budgetCap7dM: 120.0,
+        contextMaxOverrideK: 0,
         hotUpdateEnabled: true
       },
       lastBackupSummary: "",
@@ -165,7 +166,6 @@
 
     document.getElementById("auxEntrypointBadge").textContent = t("auxBadge");
     document.getElementById("compliancePillText").textContent = t("compliancePill");
-    document.getElementById("footerMetaText").textContent = t("footerMeta");
 
     const themeSel = document.getElementById("auxThemeSelect");
     const themeMap = {
@@ -694,7 +694,11 @@
         el("div", { className: "bar-track" },
           el("div", { className: "bar-fill" + fillCls, style: "width:" + pct.toFixed(1) + "%" })
         ),
-        el("div", { className: "subagent-stat-k tabular", textContent: t("quotaRemaining") + ": " + formatMillions(w ? w.remainingTokens : 0) }),
+        el("div", {
+          className: "subagent-stat-k tabular",
+          textContent: t("quotaUsed") + ": " + formatCompactK(w ? w.usedTokens : 0) + " / " + formatCompactK(w ? w.capTokens : 0)
+        }),
+        el("div", { className: "subagent-stat-k tabular", textContent: t("quotaRemaining") + ": " + formatCompactK(w ? w.remainingTokens : 0) }),
         el("div", { className: "subagent-stat-k tabular", textContent: t("quotaBurnRate") + ": " + rateTxt }),
         el("div", {
           className: "subagent-stat-v tabular",
@@ -860,6 +864,20 @@
           onChange: (e) => {
             const v = parseFloat(e.target.value);
             if (!Number.isNaN(v) && v > 0) saveSettingsPatch({ budgetCap7dM: v });
+          }
+        })
+      ),
+      el("div", { className: "setting-row" },
+        el("span", { textContent: t("setContextCapLabel") }),
+        el("input", {
+          type: "number",
+          step: "10",
+          min: "0",
+          className: "num-input tabular",
+          value: Number(s.contextMaxOverrideK) || 0,
+          onChange: (e) => {
+            const v = parseInt(e.target.value, 10);
+            if (!Number.isNaN(v) && v >= 0) saveSettingsPatch({ contextMaxOverrideK: v });
           }
         })
       )
@@ -1136,6 +1154,7 @@
       const hasWorking = (uiState.snapshot.conversations || []).some((c) => c.status === "working");
       if (hasWorking) pullState(false);
     }, 2000);
+    window.setInterval(() => pullState(false), 30000);
   }
 
   boot();

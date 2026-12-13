@@ -80,6 +80,7 @@
   "quotaProvenance": "Zero Cloud RPC · Local Estimate",
   "quota5hTitle": "5-Hour Window",
   "quota7dTitle": "7-Day Window",
+  "quotaUsed": "Used",
   "quotaRemaining": "Remaining",
   "quotaBurnRate": "Burn Rate",
   "quotaEtaPrefix": "Est. Exhaustion",
@@ -103,6 +104,7 @@
   "setBudgetTitle": "Local Quota Caps (Zero Cloud RPC)",
   "setCap5hLabel": "5h Budget Cap (M tokens)",
   "setCap7dLabel": "7d Budget Cap (M tokens)",
+  "setContextCapLabel": "Context Window Cap (k, 0=Auto)",
 
   "setUpdateTitle": "GitHub 1-Click Hot Update",
   "setUpdateToggleLabel": "Enable GitHub hot updates",
@@ -121,7 +123,6 @@
   "copyManifestBtn": "Copy JSON",
 
   "compliancePill": "Official Plugin API · Zero Ban Risk",
-  "footerMeta": "$PLUGIN_DATA · 0fps Idle",
 
   "toastThemeChanged": "Panel theme updated",
   "toastStripReset": "Status strip restored to defaults",

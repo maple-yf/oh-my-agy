@@ -43,8 +43,19 @@ test('parseTranscriptLine extracts usageMetadata, snake_case usage, and subagent
   assert.equal(agyStep1.usage.tools, 0);
   assert.equal(agyStep1.usage.output, 147);
   assert.equal(agyStep1.usage.total, 25993);
+  assert.equal(agyStep1.usage.quotaTokens, 24193);
   assert.equal(agyStep1.ts, Date.parse('2026-12-13T11:11:28Z'));
   assert.equal(agyStep1.subagentSpawn.name, 'Workspace Inspector');
+
+  const withWindow = parseTranscriptLine(JSON.stringify({
+    model: 'gemini-4-neon-medium',
+    contextWindow: 1_048_576,
+    input_tokens: 1000,
+    cache_read_tokens: 10000,
+    output_tokens: 500
+  }));
+  assert.equal(withWindow.contextMax, 1_048_576);
+  assert.equal(withWindow.usage.quotaTokens, 2500);
 
   const userStep = parseTranscriptLine(JSON.stringify({
     step_index: 0,

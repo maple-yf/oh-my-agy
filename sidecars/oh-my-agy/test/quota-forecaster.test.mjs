@@ -91,3 +91,26 @@ test('QuotaForecaster aggregates rolling buckets, prunes expired entries, and es
   assert.ok(snap.window7d.etaMs > 0);
   assert.equal(forecaster.exportBuckets().some((b) => b.ts < now - SEVEN_DAYS_MS - BUCKET_MS), false);
 });
+
+test('QuotaForecaster merges external buckets and computes realistic 25M/120M exhaustion ETA', () => {
+  const f1 = new QuotaForecaster();
+  const f2 = new QuotaForecaster();
+  const now = 1_765_000_000_000;
+
+  f1.recordUsage(now - 20 * 60 * 1000, 1_500_000, 'gemini-4-neon-medium');
+  f2.recordUsage(now - 40 * 60 * 1000, 2_500_000, 'gemini-4-hydrogen-xhigh');
+  f2.recordUsage(now - 2 * 24 * ONE_HOUR_MS, 10_000_000, 'gemini-4-hydrogen-xhigh');
+
+  const merged = new QuotaForecaster(f1.exportBuckets());
+  merged.mergeBuckets(f2.exportBuckets());
+  const snap = merged.getSnapshot(now, { budgetCap5hM: 25, budgetCap7dM: 120 });
+
+  assert.equal(snap.window5h.usedTokens, 4_000_000);
+  assert.equal(snap.window5h.remainingTokens, 21_000_000);
+  assert.equal(snap.window5h.severity, 'warn');
+  assert.match(snap.window5h.etaFormatted, /^\d+h \d{2}m$/);
+
+  assert.equal(snap.window7d.usedTokens, 14_000_000);
+  assert.equal(snap.window7d.remainingTokens, 106_000_000);
+  assert.match(snap.window7d.etaFormatted, /^\d+\.\dd$/);
+});

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SidecarApp, Response } from 'sidecar_sdk';
 import { ArchiveBackupService } from './core/archive-service.mjs';
-import { QuotaForecaster } from './core/quota-forecaster.mjs';
+import { QuotaForecaster, SEVEN_DAYS_MS } from './core/quota-forecaster.mjs';
 import { PluginStore, readJsonSafe, resolveWithin } from './core/store.mjs';
 import { TelemetryAggregator } from './core/telemetry-aggregator.mjs';
 import { TranscriptTailer } from './core/transcript-tailer.mjs';
@@ -39,6 +40,11 @@ const forecaster = new QuotaForecaster(store.state.quotaBuckets);
 const aggregator = new TelemetryAggregator(store.state.conversations, forecaster);
 const archiveService = new ArchiveBackupService();
 const tailer = new TranscriptTailer(store.state.tailerCursors);
+const externalTailer = new TranscriptTailer();
+const externalForecaster = new QuotaForecaster();
+const externalTrackedPaths = new Set();
+let lastExternalQuotaScanMs = 0;
+const EXTERNAL_QUOTA_SCAN_MS = 30_000;
 const notifier = new NotificationService();
 const updater = new HotUpdater({ pluginRoot: PLUGIN_ROOT, dataDir: store.dataDir });
 const eventsPath = resolveWithin(store.dataDir, 'events/events.ndjson');
@@ -79,7 +85,66 @@ function resetConversationTelemetry(conv) {
   conv.recentSteps = [];
 }
 
-function syncIncrementalState(nowMs = Date.now(), { suppressNotify = false } = {}) {
+function scanExternalQuotaTranscripts(nowMs = Date.now()) {
+  const brainDir = join(homedir(), '.gemini', 'antigravity', 'brain');
+  if (!existsSync(brainDir)) return false;
+  let updated = false;
+
+  const trackedPaths = new Set(
+    Object.values(aggregator.conversations).map((c) => c.transcriptPath).filter(Boolean)
+  );
+  for (const p of externalTrackedPaths) {
+    if (trackedPaths.has(p)) {
+      externalTailer.cursors.clear();
+      externalForecaster.buckets.clear();
+      externalTrackedPaths.clear();
+      updated = true;
+      break;
+    }
+  }
+
+  const cutoffMs = nowMs - SEVEN_DAYS_MS;
+  try {
+    for (const entry of readdirSync(brainDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const logsDir = join(brainDir, entry.name, '.system_generated', 'logs');
+      const fullPath = join(logsDir, 'transcript_full.jsonl');
+      const basePath = join(logsDir, 'transcript.jsonl');
+      if (trackedPaths.has(fullPath) || trackedPaths.has(basePath)) continue;
+      const candidate = existsSync(fullPath) ? fullPath : (existsSync(basePath) ? basePath : null);
+      if (!candidate) continue;
+
+      let st;
+      try {
+        st = statSync(candidate);
+      } catch {
+        continue;
+      }
+      if (!st.isFile() || st.mtimeMs < cutoffMs) continue;
+
+      const batch = externalTailer.tailFile(candidate);
+      for (const delta of batch.entries) {
+        if (delta.ts >= cutoffMs && delta.ts <= nowMs + 60_000 && delta.usage && delta.usage.total > 0) {
+          const qTok = Number(delta.usage.quotaTokens) > 0 ? Number(delta.usage.quotaTokens) : delta.usage.total;
+          externalForecaster.recordUsage(delta.ts, qTok, delta.modelName || 'unknown');
+          updated = true;
+        }
+      }
+      externalTrackedPaths.add(candidate);
+    }
+  } catch {
+    // Ignore read-only directory scan errors cleanly
+  }
+  return updated;
+}
+
+function buildCombinedQuotaForecast(nowMs) {
+  const combined = new QuotaForecaster(forecaster.exportBuckets());
+  combined.mergeBuckets(externalForecaster.exportBuckets());
+  return combined.getSnapshot(nowMs, store.state.settings);
+}
+
+function syncIncrementalState(nowMs = Date.now(), { suppressNotify = false, forceExternalScan = false } = {}) {
   let dirty = false;
 
   const hookBatch = tailer.tailFile(eventsPath, parseHookLine);
@@ -118,13 +183,24 @@ function syncIncrementalState(nowMs = Date.now(), { suppressNotify = false } = {
     }
   }
 
+  const overlapDetected = Object.values(aggregator.conversations).some(
+    (c) => c.transcriptPath && externalTrackedPaths.has(c.transcriptPath)
+  );
+  let externalUpdated = false;
+  if (forceExternalScan || overlapDetected || nowMs - lastExternalQuotaScanMs >= EXTERNAL_QUOTA_SCAN_MS) {
+    externalUpdated = scanExternalQuotaTranscripts(nowMs);
+    lastExternalQuotaScanMs = nowMs;
+  }
+
   aggregator.syncSubagentStats(nowMs);
-  const quotaForecast = forecaster.getSnapshot(nowMs, store.state.settings);
+  const quotaForecast = buildCombinedQuotaForecast(nowMs);
   store.state.quotaBuckets = forecaster.exportBuckets();
   store.state.quotaForecast = quotaForecast;
 
   if (dirty) {
     store.state.tailerCursors = tailer.exportCursors();
+  }
+  if (dirty || externalUpdated) {
     store.save();
   }
   return quotaForecast;
@@ -141,7 +217,19 @@ for (const [route, [relFile, contentType]] of Object.entries(STATIC_ASSETS)) {
 app.api('/api/state', (data = {}) => {
   const nowMs = Date.now();
   const quotaForecast = syncIncrementalState(nowMs);
-  const conversations = aggregator.buildSummaryList(nowMs);
+  let conversations = aggregator.buildSummaryList(nowMs);
+  const overrideK = Number(store.state.settings.contextMaxOverrideK) || 0;
+  if (overrideK > 0) {
+    const overrideMax = overrideK * 1000;
+    conversations = conversations.map((conv) => ({
+      ...conv,
+      contextMax: overrideMax,
+      derived: {
+        ...conv.derived,
+        contextPct: Number(Math.min(100, ((Number(conv.contextUsed) || 0) / overrideMax) * 100).toFixed(1))
+      }
+    }));
+  }
   const activeConvId =
     data.conversationId ||
     app.config?.conversationId ||
@@ -226,9 +314,7 @@ app.api('/api/update/apply', async () => {
   return updater.applyUpdate();
 }, 'POST');
 
-if (existsSync(eventsPath)) {
-  syncIncrementalState(Date.now(), { suppressNotify: true });
-}
+syncIncrementalState(Date.now(), { suppressNotify: true, forceExternalScan: true });
 
 const timer = setInterval(() => {
   const hasWorking = Object.values(aggregator.conversations).some((c) => c.status === 'working');

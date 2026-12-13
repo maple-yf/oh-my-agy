@@ -130,15 +130,15 @@ test('hooks/observe.mjs executes quickly, appends events, and handles 0-token Pr
   }
 });
 
-test('PluginStore persists tailerCursors (v3) and resets legacy v2/v1 inflated telemetry on load', () => {
+test('PluginStore persists tailerCursors (v4), upgrades legacy default caps, and preserves custom caps', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'oma-migrate-'));
   try {
     const store = new PluginStore(dataDir);
     writeFileSync(
       store.statePath,
       JSON.stringify({
-        schemaVersion: 2,
-        settings: { lang: 'zh-CN', budgetCap5hM: 9.0 },
+        schemaVersion: 3,
+        settings: { lang: 'zh-CN', budgetCap5hM: 4.5, budgetCap7dM: 18 },
         lastBackupSummary: 'archive-backup-2026-12-13.json (1 sessions)',
         conversations: { c1: { id: 'c1', totalTokens: 99_999_999 } },
         hooksLog: [{ event: 'Stop' }],
@@ -148,9 +148,10 @@ test('PluginStore persists tailerCursors (v3) and resets legacy v2/v1 inflated t
     );
 
     const loaded = store.load();
-    assert.equal(loaded.schemaVersion, 3);
+    assert.equal(loaded.schemaVersion, 4);
     assert.equal(loaded.settings.lang, 'zh-CN');
-    assert.equal(loaded.settings.budgetCap5hM, 9.0);
+    assert.equal(loaded.settings.budgetCap5hM, 25);
+    assert.equal(loaded.settings.budgetCap7dM, 120);
     assert.equal(loaded.lastBackupSummary, 'archive-backup-2026-12-13.json (1 sessions)');
     assert.deepEqual(loaded.conversations, {});
     assert.deepEqual(loaded.hooksLog, []);
@@ -158,10 +159,12 @@ test('PluginStore persists tailerCursors (v3) and resets legacy v2/v1 inflated t
     assert.deepEqual(loaded.tailerCursors, {});
 
     loaded.tailerCursors['/tmp/events.ndjson'] = { byteOffset: 512, ino: 42, partialLine: '' };
-    store.save();
+    store.updateSettings({ budgetCap5hM: 12, contextMaxOverrideK: 500 });
 
     const reloaded = new PluginStore(dataDir).load();
     assert.equal(reloaded.tailerCursors['/tmp/events.ndjson'].byteOffset, 512);
+    assert.equal(reloaded.settings.budgetCap5hM, 12);
+    assert.equal(reloaded.settings.contextMaxOverrideK, 500);
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
   }
