@@ -38,7 +38,7 @@ store.load();
 const forecaster = new QuotaForecaster(store.state.quotaBuckets);
 const aggregator = new TelemetryAggregator(store.state.conversations, forecaster);
 const archiveService = new ArchiveBackupService();
-const tailer = new TranscriptTailer();
+const tailer = new TranscriptTailer(store.state.tailerCursors);
 const notifier = new NotificationService();
 const updater = new HotUpdater({ pluginRoot: PLUGIN_ROOT, dataDir: store.dataDir });
 const eventsPath = resolveWithin(store.dataDir, 'events/events.ndjson');
@@ -69,38 +69,62 @@ function parseHookLine(line) {
   }
 }
 
+function resetConversationTelemetry(conv) {
+  conv.totalTokens = 0;
+  conv.breakdown = { system: 0, history: 0, tools: 0, output: 0 };
+  conv.stages = { planning: 0, research: 0, coding: 0, verification: 0 };
+  conv.modelStats = {};
+  conv.contextUsed = 0;
+  conv.tokPerSec = 0;
+  conv.recentSteps = [];
+}
+
 function syncIncrementalState(nowMs = Date.now(), { suppressNotify = false } = {}) {
   let dirty = false;
 
   const hookBatch = tailer.tailFile(eventsPath, parseHookLine);
   for (const ev of hookBatch.entries) {
-    const prevStatus = aggregator.conversations[ev.conversationId]?.status;
+    const existing = aggregator.conversations[ev.conversationId];
+    const prevStatus = existing?.status;
+    const prevTranscriptPath = existing?.transcriptPath || null;
     const conv = aggregator.applyHookEvent(ev);
+    if (conv && prevTranscriptPath && conv.transcriptPath && conv.transcriptPath !== prevTranscriptPath) {
+      resetConversationTelemetry(conv);
+    }
     if (!suppressNotify) notifyStatusTransition(conv, prevStatus);
     store.state.hooksLog.unshift(ev);
     if (store.state.hooksLog.length > 50) store.state.hooksLog.length = 50;
     dirty = true;
   }
 
-  for (const conv of Object.values(aggregator.conversations)) {
-    if (!conv.transcriptPath) continue;
-    const tBatch = tailer.tailFile(conv.transcriptPath);
-    if (tBatch.reset) {
-      conv.totalTokens = 0;
-      conv.breakdown = { system: 0, history: 0, tools: 0, output: 0 };
-      conv.stages = { planning: 0, research: 0, coding: 0, verification: 0 };
-    }
-    for (const delta of tBatch.entries) {
-      aggregator.applyTranscriptDelta(conv.id, delta);
-      dirty = true;
+  const tailedIds = new Set();
+  let pending = true;
+  while (pending) {
+    pending = false;
+    for (const conv of Object.values(aggregator.conversations)) {
+      if (tailedIds.has(conv.id)) continue;
+      tailedIds.add(conv.id);
+      if (!conv.transcriptPath) continue;
+      const tBatch = tailer.tailFile(conv.transcriptPath);
+      if (tBatch.reset) {
+        resetConversationTelemetry(conv);
+        dirty = true;
+      }
+      for (const delta of tBatch.entries) {
+        aggregator.applyTranscriptDelta(conv.id, delta);
+        dirty = true;
+      }
+      pending = true;
     }
   }
 
+  aggregator.syncSubagentStats(nowMs);
   const quotaForecast = forecaster.getSnapshot(nowMs, store.state.settings);
   store.state.quotaBuckets = forecaster.exportBuckets();
   store.state.quotaForecast = quotaForecast;
 
   if (dirty) {
+    store.state.tailerCursors = tailer.exportCursors();
     store.save();
   }
   return quotaForecast;
@@ -118,10 +142,16 @@ app.api('/api/state', (data = {}) => {
   const nowMs = Date.now();
   const quotaForecast = syncIncrementalState(nowMs);
   const conversations = aggregator.buildSummaryList(nowMs);
-  const activeConvId = data.conversationId || app.config?.conversationId || store.state.activeConvId || (conversations[0]?.id ?? null);
+  const activeConvId =
+    data.conversationId ||
+    app.config?.conversationId ||
+    store.state.activeConvId ||
+    (conversations.find((c) => !c.isSubagent)?.id ?? conversations[0]?.id ?? null);
+  const activeConversation = conversations.find((c) => c.id === activeConvId) || null;
 
   const payload = {
     activeConvId,
+    activeConversation,
     conversations,
     settings: store.state.settings,
     lastBackupSummary: store.state.lastBackupSummary,

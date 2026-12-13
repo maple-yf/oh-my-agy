@@ -1,5 +1,7 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { fileURLToPath } from 'node:url';
 
 const CHUNK_BYTES = 64 * 1024;
 
@@ -71,6 +73,72 @@ function inferPhaseHint(entry, toolCalls = []) {
   return null;
 }
 
+function extractBalancedJson(text, startIdx) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startIdx; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(startIdx, i + 1);
+    }
+  }
+  return null;
+}
+
+function resolveTranscriptFromUri(uriOrPath) {
+  if (typeof uriOrPath !== 'string' || !uriOrPath.trim()) return null;
+  let resolved = uriOrPath.trim();
+  if (resolved.startsWith('file://')) {
+    try {
+      resolved = fileURLToPath(resolved);
+    } catch {
+      return null;
+    }
+  }
+  if (resolved.endsWith('/transcript.jsonl') || resolved.endsWith('\\transcript.jsonl')) {
+    const fullPath = join(dirname(resolved), 'transcript_full.jsonl');
+    if (existsSync(fullPath)) return fullPath;
+  }
+  return resolved;
+}
+
+function extractSubagentCreated(obj) {
+  if (obj.type !== 'GENERIC' || typeof obj.content !== 'string') return null;
+  const marker = 'Created the following subagent:';
+  const markerIdx = obj.content.indexOf(marker);
+  if (markerIdx === -1) return null;
+  const braceIdx = obj.content.indexOf('{', markerIdx + marker.length);
+  if (braceIdx === -1) return null;
+  const jsonText = extractBalancedJson(obj.content, braceIdx);
+  if (!jsonText) return null;
+  try {
+    const parsed = JSON.parse(jsonText);
+    if (!parsed || typeof parsed.conversationId !== 'string' || !parsed.conversationId) return null;
+    return {
+      conversationId: parsed.conversationId,
+      transcriptPath: resolveTranscriptFromUri(parsed.logAbsoluteUri || parsed.transcriptPath || '')
+    };
+  } catch {
+    return null;
+  }
+}
+
+function extractSubagentMessageSender(obj) {
+  if (obj.type !== 'SYSTEM_MESSAGE' || typeof obj.content !== 'string') return null;
+  const match = obj.content.match(/\[Message\][^\n]*\bsender=([a-f0-9-]+)/i);
+  return match ? match[1] : null;
+}
+
 /**
  * Parse one NDJSON transcript line into a normalized telemetry event.
  */
@@ -95,16 +163,23 @@ export function parseTranscriptLine(line) {
   const toolCalls = Array.isArray(obj.tool_calls)
     ? obj.tool_calls
     : (obj.toolCall || obj.tool_call ? [obj.toolCall || obj.tool_call] : []);
-  const toolName = toolCalls[0]?.name || obj.toolName || null;
+  const toolNames = toolCalls.map((tc) => String(tc?.name || '')).filter(Boolean);
+  if (toolNames.length === 0 && typeof obj.toolName === 'string' && obj.toolName) {
+    toolNames.push(obj.toolName);
+  }
+  const toolName = toolNames[0] || null;
   const spawnCall = toolCalls.find((tc) => tc?.name === 'invoke_subagent') || null;
   const subagentSpawn = spawnCall
     ? {
         conversationId: obj.subagentConversationId || obj.result?.conversationId || null,
         name: stripQuotes(spawnCall.args?.Role) || stripQuotes(spawnCall.args?.TypeName) || 'subagent',
         role: stripQuotes(spawnCall.args?.Role) || stripQuotes(spawnCall.args?.TypeName) || 'Subagent',
-        model: stripQuotes(spawnCall.args?.Model) || obj.modelName || obj.model || 'inherit'
+        model: stripQuotes(spawnCall.args?.Model) || obj.modelName || obj.model || 'inherit',
+        promptPreview: stripQuotes(spawnCall.args?.Prompt).slice(0, 100)
       }
     : null;
+  const subagentCreated = extractSubagentCreated(obj);
+  const subagentMessageSender = extractSubagentMessageSender(obj);
 
   const usage = extractUsage(obj);
   const durationMs = Number(obj.durationMs ?? obj.duration_ms ?? 0) || 0;
@@ -122,7 +197,10 @@ export function parseTranscriptLine(line) {
     usage,
     tokPerSec,
     toolName,
+    toolNames,
     subagentSpawn,
+    subagentCreated,
+    subagentMessageSender,
     phaseHint: inferPhaseHint(obj, toolCalls)
   };
 }

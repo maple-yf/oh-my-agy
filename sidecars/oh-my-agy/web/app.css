@@ -609,6 +609,39 @@ button, input, select { font-family: inherit; color: inherit; }
 
 .session-metrics { display: flex; align-items: center; gap: 8px; }
 
+.session-meta-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.session-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--aux-border);
+}
+
+.session-kv-row:last-child { border-bottom: none; }
+
+.session-kv-label {
+  color: var(--aux-muted);
+  flex-shrink: 0;
+}
+
+.session-kv-val {
+  color: var(--aux-text);
+  font-weight: 500;
+  text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .metric-chip {
   padding: 1px 6px;
   border-radius: 4px;
@@ -661,6 +694,7 @@ button, input, select { font-family: inherit; color: inherit; }
 .status-pill.is-working { background: rgba(34, 197, 94, 0.15); color: var(--aux-good); }
 .status-pill.is-done { background: rgba(56, 189, 248, 0.15); color: var(--aux-info); }
 .status-pill.is-blocked { background: rgba(239, 68, 68, 0.16); color: var(--aux-bad); }
+.status-pill.is-idle { background: var(--aux-surface-2); color: var(--aux-muted); }
 
 .subagent-stats {
   display: grid;

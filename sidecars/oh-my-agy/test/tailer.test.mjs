@@ -53,6 +53,22 @@ test('parseTranscriptLine extracts usageMetadata, snake_case usage, and subagent
     content: '<USER_REQUEST>\n  Check plugin status\n</USER_REQUEST>\n<ADDITIONAL_METADATA>ignored</ADDITIONAL_METADATA>'
   }));
   assert.equal(userStep.titleHint, 'Check plugin status');
+
+  const createdLine = parseTranscriptLine(JSON.stringify({
+    step_index: 2,
+    type: 'GENERIC',
+    created_at: '2026-12-13T11:14:54Z',
+    content: 'Created At: 2026-12-13T19:14:54+08:00\nCreated the following subagent:\n{\n  "conversationId": "6526c3a7-4e0d-4d0c-83f5-63c297c3578e",\n  "logAbsoluteUri": "file:///tmp/nonexistent-subagent/transcript.jsonl"\n}\nThe subagent will send you a message.'
+  }));
+  assert.equal(createdLine.subagentCreated.conversationId, '6526c3a7-4e0d-4d0c-83f5-63c297c3578e');
+  assert.equal(createdLine.subagentCreated.transcriptPath, '/tmp/nonexistent-subagent/transcript.jsonl');
+
+  const sysMsgLine = parseTranscriptLine(JSON.stringify({
+    step_index: 4,
+    type: 'SYSTEM_MESSAGE',
+    content: '<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-13T11:15:01Z sender=6526c3a7-4e0d-4d0c-83f5-63c297c3578e priority=MESSAGE_PRIORITY_HIGH content=Done\n</SYSTEM_MESSAGE>'
+  }));
+  assert.equal(sysMsgLine.subagentMessageSender, '6526c3a7-4e0d-4d0c-83f5-63c297c3578e');
 });
 
 test('TranscriptTailer reads incrementally, buffers partial lines, and resets on truncation', () => {

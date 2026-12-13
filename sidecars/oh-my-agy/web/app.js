@@ -8,9 +8,6 @@
     etag: "",
     activeTab: "sessions",
     activeConvId: null,
-    sessionFilter: "all",
-    sessionSearch: "",
-    dormantExpanded: false,
     expandedSubagents: {},
     manifestTab: "plugin.json",
     updateInfo: null,
@@ -101,65 +98,15 @@
     return node;
   }
 
-  function createPinSvg(filled) {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("width", "13");
-    svg.setAttribute("height", "13");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("fill", filled ? "currentColor" : "none");
-    svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "2");
-    svg.setAttribute("stroke-linecap", "round");
-    svg.setAttribute("stroke-linejoin", "round");
-
-    const p1 = document.createElementNS(ns, "path");
-    p1.setAttribute("d", "M12 17v5");
-    const p2 = document.createElementNS(ns, "path");
-    p2.setAttribute("d", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z");
-
-    svg.appendChild(p1);
-    svg.appendChild(p2);
-    return svg;
-  }
-
-  function formatDuration(sec) {
-    const s = Math.max(0, Math.floor(sec || 0));
-    const h = String(Math.floor(s / 3600)).padStart(2, "0");
-    const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
-    const rem = String(s % 60).padStart(2, "0");
-    return h + ":" + m + ":" + rem;
-  }
-
-  function formatMillions(tokens) {
-    return ((Number(tokens) || 0) / 1000000).toFixed(1) + "M";
-  }
-
-  function formatCompactK(tokens) {
-    const val = Number(tokens) || 0;
-    if (val >= 1000000) return formatMillions(val);
-    return (val / 1000).toFixed(1) + "k";
-  }
-
-  function showToast(msg, tone) {
-    const stack = document.getElementById("toastStack");
-    if (!stack) return;
-    const item = el(
-      "div",
-      { className: "toast-item" },
-      el("span", { className: tone === "bad" ? "toast-dot is-bad" : "toast-dot" }),
-      el("span", { textContent: msg })
-    );
-    stack.appendChild(item);
-    window.setTimeout(() => {
-      if (item.parentNode) item.parentNode.removeChild(item);
-    }, 3000);
-  }
-
   function getActiveConv() {
+    if (uiState.snapshot.activeConversation) return uiState.snapshot.activeConversation;
     const convs = uiState.snapshot.conversations || [];
     const targetId = uiState.activeConvId || uiState.snapshot.activeConvId;
-    return convs.find((c) => c.id === targetId) || convs[0] || null;
+    if (targetId) {
+      const matched = convs.find((c) => c.id === targetId);
+      if (matched) return matched;
+    }
+    return convs.find((c) => !c.isSubagent) || convs[0] || null;
   }
 
   function statusLabel(status) {
@@ -207,9 +154,12 @@
 
     const chimeBtn = document.getElementById("chimeToggleBtn");
     chimeBtn.classList.toggle("is-active", Boolean(s.chimeEnabled));
+    chimeBtn.textContent = t("chimeBtnLabel");
     chimeBtn.title = s.chimeEnabled ? t("chimeOnTitle") : t("chimeOffTitle");
 
-    document.getElementById("stripConfigBtn").title = t("stripConfigTitle");
+    const stripBtn = document.getElementById("stripConfigBtn");
+    stripBtn.textContent = t("stripBtnLabel");
+    stripBtn.title = t("stripConfigTitle");
   }
 
   function renderTelemetryStrip() {
@@ -222,7 +172,9 @@
     for (const mod of s.stripOrder) {
       if (!s.stripVisible[mod]) continue;
       if (mod === "context") {
-        const pct = conv ? ((conv.contextUsed / Math.max(1, conv.contextMax)) * 100) : 0;
+        const pct = conv && conv.derived
+          ? conv.derived.contextPct
+          : (conv ? ((conv.contextUsed / Math.max(1, conv.contextMax)) * 100) : 0);
         const dotCls = pct >= 80 ? "strip-pill-dot is-bad" : pct >= 60 ? "strip-pill-dot is-warn" : "strip-pill-dot is-good";
         pills.push(
           el("div", { className: "strip-pill tabular", title: t("modContext") },
@@ -266,7 +218,7 @@
       } else if (mod === "model") {
         pills.push(
           el("div", { className: "strip-pill", title: t("readOnlyHint") },
-            el("span", { textContent: conv ? conv.modelName : "--" })
+            el("span", { textContent: (conv && conv.modelName) ? conv.modelName : "--" })
           )
         );
       }
@@ -335,14 +287,11 @@
   }
 
   function renderTabs() {
-    const convs = uiState.snapshot.conversations || [];
     const conv = getActiveConv();
-    const blockedCount = convs.filter((c) => c.status === "blocked" && !c.archived).length;
-    const activeCount = convs.filter((c) => !c.archived).length;
 
     const tabs = [
-      { id: "sessions", label: t("tabSessions"), count: blockedCount > 0 ? blockedCount : activeCount, alert: blockedCount > 0 },
-      { id: "subagents", label: t("tabSubagents"), count: conv ? conv.subagents.length : 0, alert: false },
+      { id: "sessions", label: t("tabSessions"), count: null, alert: Boolean(conv && conv.status === "blocked") },
+      { id: "subagents", label: t("tabSubagents"), count: conv ? (conv.subagents || []).length : 0, alert: false },
       { id: "telemetry", label: t("tabTelemetry"), count: null, alert: false },
       { id: "settings", label: t("tabSettings"), count: null, alert: false }
     ];
@@ -369,177 +318,80 @@
     );
   }
 
-  function selectConversation(convId) {
-    uiState.activeConvId = convId;
-    if (window.sidecar && window.sidecar.ui && typeof window.sidecar.ui.toggleConversation === "function") {
-      try {
-        window.sidecar.ui.toggleConversation(convId);
-      } catch {
-        // Ignore if host restricts cross-switch
-      }
-    }
-    renderAll();
-  }
-
-  function renderSessionCard(conv) {
-    const activeConv = getActiveConv();
-    return el("div", {
-      className: "session-card" + (activeConv && conv.id === activeConv.id ? " is-active" : ""),
-      onClick: () => selectConversation(conv.id)
-    },
-    el("div", { className: "session-card-top" },
-      el("div", { className: "session-title-row" },
-        el("span", { className: "status-dot is-" + (conv.status || "idle") }),
-        el("span", { className: "session-title", textContent: conv.title })
-      ),
-      el("div", { className: "session-actions" },
-        el("button", {
-          type: "button",
-          className: "pin-btn" + (conv.pinned ? " is-pinned" : ""),
-          title: conv.pinned ? t("unpinTooltip") : t("pinTooltip"),
-          onClick: async (e) => {
-            e.stopPropagation();
-            await apiPost("/api/sessions/pin", { convId: conv.id, pinned: !conv.pinned });
-            await pullState(true);
-          }
-        }, createPinSvg(conv.pinned)),
-        el("button", {
-          type: "button",
-          className: "archive-btn",
-          title: conv.archived ? t("unarchiveTooltip") : t("archiveTooltip"),
-          textContent: conv.archived ? "↩" : "⊟",
-          onClick: async (e) => {
-            e.stopPropagation();
-            await apiPost("/api/archive/toggle", { convId: conv.id, archived: !conv.archived });
-            await pullState(true);
-          }
-        })
-      )
-    ),
-    el("div", { className: "session-meta-row" },
-      el("span", { textContent: (conv.workspace || "default") + " · " + statusLabel(conv.status) }),
-      el("div", { className: "session-metrics" },
-        el("span", {
-          className: "metric-chip tabular mono",
-          dataset: { liveConvTimer: conv.id, status: conv.status },
-          textContent: formatDuration(conv.elapsedSec)
-        }),
-        el("span", { className: "metric-chip tabular", textContent: formatMillions(conv.totalTokens) })
-      )
-    )
-    );
-  }
-
   function renderSessionsTab() {
-    const convs = uiState.snapshot.conversations || [];
-    const parts = [];
-    const blocked = convs.filter((c) => c.status === "blocked" && !c.archived);
-    if (blocked.length > 0) {
-      const target = blocked[0];
-      parts.push(
-        el("div", { className: "blocked-banner" },
-          el("span", { className: "blocked-banner-text", textContent: t("blockedBannerPrefix") + " " + target.title }),
-          el("button", {
-            type: "button",
-            className: "aux-btn-sm is-danger",
-            textContent: t("blockedJumpBtn"),
-            onClick: () => selectConversation(target.id)
-          })
-        )
-      );
+    const conv = getActiveConv();
+    if (!conv) {
+      return [el("div", { className: "aux-card", textContent: t("emptyCurrentSession") })];
     }
 
-    parts.push(
-      el("input", {
-        type: "search",
-        id: "auxSearchInput",
-        className: "search-input",
-        value: uiState.sessionSearch,
-        placeholder: t("searchSessionsPlaceholder"),
-        onInput: (e) => {
-          uiState.sessionSearch = e.target.value;
-          renderBody({ preserveFocusId: "auxSearchInput" });
-        }
-      })
-    );
+    const derived = conv.derived || {};
+    const totalTokens = derived.grandTotal !== undefined ? derived.grandTotal : (conv.totalTokens || 0);
+    const ctxMax = Math.max(1, Number(conv.contextMax) || 200000);
+    const ctxUsed = Math.max(0, Number(conv.contextUsed) || 0);
+    const ctxPct = derived.contextPct !== undefined
+      ? Number(derived.contextPct)
+      : Math.min(100, (ctxUsed / ctxMax) * 100);
+    const ctxFillCls = ctxPct >= 80 ? " is-bad" : ctxPct >= 60 ? " is-warn" : " is-good";
 
-    const filters = [
-      { id: "all", label: t("filterAll") },
-      { id: "working", label: t("filterWorking") },
-      { id: "blocked", label: t("filterBlocked") },
-      { id: "pinned", label: t("filterPinned") },
-      { id: "archived", label: t("filterArchived") }
-    ];
-    parts.push(
-      el("div", { className: "filter-pills" },
-        filters.map((f) =>
-          el("button", {
-            type: "button",
-            className: "filter-pill" + (uiState.sessionFilter === f.id ? " is-active" : ""),
-            textContent: f.label,
-            onClick: () => {
-              uiState.sessionFilter = f.id;
-              renderBody();
-            }
-          })
+    const infoCard = el("div", { className: "aux-card" },
+      el("div", { className: "aux-card-head" },
+        el("div", { className: "session-title-row" },
+          el("span", { className: "status-dot is-" + (conv.status || "idle") }),
+          el("span", { className: "aux-card-title session-title", textContent: conv.title || t("currentSessionTitle") })
+        ),
+        el("span", { className: "status-pill is-" + (conv.status || "idle"), textContent: statusLabel(conv.status) })
+      ),
+      el("div", { className: "session-meta-grid" },
+        [
+          { label: t("sessionWorkspaceLabel"), value: conv.workspace || "--" },
+          { label: t("sessionModelLabel"), value: conv.modelName || "--", mono: true },
+          { label: t("sessionPhaseLabel"), value: conv.phase || "--" },
+          { label: t("sessionIdLabel"), value: (conv.id || "").slice(0, 8) || "--", mono: true },
+          { label: t("sessionSubagentsLabel"), value: String((conv.subagents || []).length) }
+        ].map((row) =>
+          el("div", { className: "session-kv-row" },
+            el("span", { className: "session-kv-label", textContent: row.label }),
+            el("span", { className: "session-kv-val" + (row.mono ? " mono" : ""), textContent: row.value })
+          )
         )
       )
     );
 
-    const q = uiState.sessionSearch.trim().toLowerCase();
-    const filtered = convs.filter((c) => {
-      if (uiState.sessionFilter === "archived") {
-        if (!c.archived) return false;
-      } else if (uiState.sessionFilter === "working") {
-        if (c.status !== "working" || c.archived) return false;
-      } else if (uiState.sessionFilter === "blocked") {
-        if (c.status !== "blocked" || c.archived) return false;
-      } else if (uiState.sessionFilter === "pinned") {
-        if (!c.pinned) return false;
-      } else {
-        if (c.archived) return false;
-      }
-      if (q && !(c.title || "").toLowerCase().includes(q) && !(c.status || "").toLowerCase().includes(q)) return false;
-      return true;
-    });
-
-    if (filtered.length === 0) {
-      parts.push(el("div", { className: "aux-card", textContent: t("emptySessions") }));
-    } else {
-      parts.push(el("div", { className: "session-list" }, filtered.map(renderSessionCard)));
-    }
-
-    const archivedList = convs.filter((c) => c.archived);
-    if (uiState.sessionFilter !== "archived") {
-      parts.push(
-        el("div", {
-          className: "dormant-header",
-          onClick: () => {
-            uiState.dormantExpanded = !uiState.dormantExpanded;
-            renderBody();
-          }
-        },
-        el("span", { textContent: (uiState.dormantExpanded ? "▾ " : "▸ ") + t("dormantDrawerTitle") + " (" + archivedList.length + ")" }),
-        el("button", {
-          type: "button",
-          className: "aux-btn-sm",
-          textContent: t("archiveExportBtn"),
-          onClick: async (e) => {
-            e.stopPropagation();
-            await apiPost("/api/archive/export");
-            showToast(t("toastArchiveExported"), "good");
-            await pullState(true);
-          }
-        })
+    const metricsCard = el("div", { className: "aux-card" },
+      el("div", { className: "subagent-stats" },
+        el("div", { className: "subagent-stat-box" },
+          el("div", { className: "subagent-stat-k", textContent: t("sessionElapsedLabel") }),
+          el("div", {
+            className: "subagent-stat-v tabular mono",
+            dataset: { liveConvTimer: conv.id, status: conv.status },
+            textContent: formatDuration(conv.elapsedSec)
+          })
+        ),
+        el("div", { className: "subagent-stat-box" },
+          el("div", { className: "subagent-stat-k", textContent: t("sessionTokensLabel") }),
+          el("div", { className: "subagent-stat-v tabular", textContent: formatCompactK(totalTokens) })
+        ),
+        el("div", { className: "subagent-stat-box" },
+          el("div", { className: "subagent-stat-k", textContent: t("sessionSpeedLabel") }),
+          el("div", { className: "subagent-stat-v tabular", textContent: (conv.tokPerSec || 0) + " " + t("subagentTokRate") })
         )
-      );
+      )
+    );
 
-      if (uiState.dormantExpanded && archivedList.length > 0) {
-        parts.push(el("div", { className: "session-list" }, archivedList.map(renderSessionCard)));
-      }
-    }
+    const contextCard = el("div", { className: "aux-card" },
+      el("div", { className: "aux-card-head" },
+        el("span", { className: "aux-card-title", textContent: t("sessionContextLabel") }),
+        el("span", {
+          className: "tabular prov-badge",
+          textContent: formatCompactK(ctxUsed) + " / " + formatCompactK(ctxMax) + " · " + ctxPct.toFixed(1) + "%"
+        })
+      ),
+      el("div", { className: "bar-track" },
+        el("div", { className: "bar-fill" + ctxFillCls, style: "width:" + ctxPct.toFixed(1) + "%" })
+      )
+    );
 
-    return parts;
+    return [infoCard, metricsCard, contextCard];
   }
 
   function renderSubagentsTab() {
@@ -615,12 +467,12 @@
     const conv = getActiveConv() || {
       id: "empty",
       title: "--",
-      modelName: "--",
+      modelName: "",
       totalTokens: 0,
       breakdown: { system: 0, history: 0, tools: 0, output: 0 },
       stages: { planning: 0, research: 0, coding: 0, verification: 0 },
       subagents: [],
-      derived: { mainAgentTokens: 0, mainSharePct: 0, modelUsage: [] }
+      derived: { mainAgentTokens: 0, subTotalTokens: 0, grandTotal: 0, mainSharePct: 0, contextPct: 0, modelUsage: [] }
     };
 
     const bd = conv.breakdown || { system: 0, history: 0, tools: 0, output: 0 };
@@ -656,8 +508,9 @@
       )
     );
 
-    const derived = conv.derived || { mainAgentTokens: conv.totalTokens, mainSharePct: 100, modelUsage: [] };
-    const grandTotal = Math.max(1, conv.totalTokens || 0);
+    const derived = conv.derived || { mainAgentTokens: conv.totalTokens, grandTotal: conv.totalTokens, mainSharePct: conv.totalTokens > 0 ? 100 : 0, modelUsage: [] };
+    const totalShown = derived.grandTotal !== undefined ? derived.grandTotal : (conv.totalTokens || 0);
+    const grandTotal = Math.max(1, totalShown);
     const subs = conv.subagents || [];
 
     const buildAgentRow = (opts) => {
@@ -684,7 +537,7 @@
         name: conv.title,
         roleLabel: t("mainAgentLabel"),
         isMain: true,
-        modelLine: conv.modelName,
+        modelLine: conv.modelName || "--",
         tokens: derived.mainAgentTokens,
         sharePct: derived.mainSharePct.toFixed(1)
       }),
@@ -693,7 +546,7 @@
           name: sub.name,
           roleLabel: t("subagentRoleBadge"),
           isMain: false,
-          modelLine: sub.model + " · " + (sub.effort || "Default"),
+          modelLine: (sub.model || "--") + " · " + (sub.effort || "Default"),
           tokens: sub.tokens,
           sharePct: (((Number(sub.tokens) || 0) / grandTotal) * 100).toFixed(1),
           onClick: () => {
@@ -708,7 +561,7 @@
     const agentUsageCard = el("div", { className: "aux-card" },
       el("div", { className: "aux-card-head" },
         el("span", { className: "aux-card-title", textContent: t("agentUsageCardTitle") }),
-        el("span", { className: "tabular prov-badge", textContent: t("agentUsageTotalPrefix") + " " + formatMillions(conv.totalTokens) })
+        el("span", { className: "tabular prov-badge", textContent: t("agentUsageTotalPrefix") + " " + formatCompactK(totalShown) })
       ),
       el("div", { className: "agent-usage-list" }, agentRows),
       subs.length === 0
@@ -723,24 +576,26 @@
         el("span", { className: "aux-card-title", textContent: t("modelUsageCardTitle") }),
         el("span", { className: "tabular prov-badge", textContent: modelList.length + " " + t("modelCountSuffix") })
       ),
-      el("div", { className: "agent-usage-list" },
-        modelList.map((entry, idx) => {
-          const shareStr = entry.sharePct.toFixed(1) + "%";
-          return el("div", { className: "agent-usage-row" },
-            el("div", { className: "agent-usage-top" },
-              el("span", { className: "agent-usage-name mono", textContent: entry.model }),
-              el("span", { className: "tabular", textContent: formatCompactK(entry.tokens) + " · " + shareStr })
-            ),
-            el("div", {
-              className: "agent-usage-model tabular",
-              textContent: t("modelSpeedPrefix") + " " + entry.avgSpeed + " " + t("subagentTokRate") + " · " + t("modelSharePrefix") + " " + shareStr + " · " + entry.agentCount + " " + t("modelAgentsUnit")
-            }),
-            el("div", { className: "bar-track" },
-              el("div", { className: "bar-fill" + fillClasses[idx % fillClasses.length], style: "width:" + shareStr })
-            )
-          );
-        })
-      )
+      modelList.length === 0
+        ? el("div", { className: "subagent-overview", textContent: t("emptyModelUsage") })
+        : el("div", { className: "agent-usage-list" },
+            modelList.map((entry, idx) => {
+              const shareStr = entry.sharePct.toFixed(1) + "%";
+              return el("div", { className: "agent-usage-row" },
+                el("div", { className: "agent-usage-top" },
+                  el("span", { className: "agent-usage-name mono", textContent: entry.model }),
+                  el("span", { className: "tabular", textContent: formatCompactK(entry.tokens) + " · " + shareStr })
+                ),
+                el("div", {
+                  className: "agent-usage-model tabular",
+                  textContent: t("modelSpeedPrefix") + " " + entry.avgSpeed + " " + t("subagentTokRate") + " · " + t("modelSharePrefix") + " " + shareStr + " · " + entry.agentCount + " " + t("modelAgentsUnit")
+                }),
+                el("div", { className: "bar-track" },
+                  el("div", { className: "bar-fill" + fillClasses[idx % fillClasses.length], style: "width:" + shareStr })
+                )
+              );
+            })
+          )
     );
 
     const st = conv.stages || { planning: 0, research: 0, coding: 0, verification: 0 };
@@ -748,7 +603,7 @@
     const stageCard = el("div", { className: "aux-card" },
       el("div", { className: "aux-card-head" },
         el("span", { className: "aux-card-title", textContent: t("stagesCardTitle") }),
-        el("span", { className: "tabular prov-badge", textContent: formatMillions(conv.totalTokens) })
+        el("span", { className: "tabular prov-badge", textContent: formatCompactK(conv.totalTokens) })
       ),
       [
         { label: t("stagePlanning"), val: st.planning, fill: "" },
@@ -958,7 +813,7 @@
     const upd = uiState.updateInfo;
     const hotUpdateEnabled = s.hotUpdateEnabled !== false;
     const manifests = uiState.snapshot.manifests || {};
-    const currentVer = manifests["plugin.json"] ? manifests["plugin.json"].version : "1.0.1";
+    const currentVer = manifests["plugin.json"] ? manifests["plugin.json"].version : "--";
 
     const updateCard = el("div", { className: "aux-card" },
       el("div", { className: "aux-card-head" },

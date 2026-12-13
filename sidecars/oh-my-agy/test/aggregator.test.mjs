@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TelemetryAggregator, aggregateConversationUsage } from '../core/telemetry-aggregator.mjs';
+import { TelemetryAggregator, aggregateConversationUsage, createConversationRecord } from '../core/telemetry-aggregator.mjs';
 import { QuotaForecaster } from '../core/quota-forecaster.mjs';
 
 test('aggregateConversationUsage splits Main/Subagent and computes token-weighted model speed', () => {
@@ -74,4 +74,90 @@ test('TelemetryAggregator processes lifecycle hooks and transcript deltas', () =
   agg.applyHookEvent({ ts: t0 + 12000, event: 'Stop', conversationId: 'conv-a' });
   assert.equal(agg.conversations['conv-a'].status, 'done');
   assert.equal(agg.conversations['conv-a'].elapsedSec, 12);
+});
+
+test('createConversationRecord starts with empty modelName and zero fake defaults', () => {
+  const rec = createConversationRecord('conv-clean');
+  assert.equal(rec.modelName, '');
+  assert.equal(rec.phase, '');
+  const emptyUsage = aggregateConversationUsage(rec);
+  assert.equal(emptyUsage.grandTotal, 0);
+  assert.equal(emptyUsage.mainSharePct, 0);
+  assert.deepEqual(emptyUsage.modelUsage, []);
+});
+
+test('TelemetryAggregator tracks per-model usage and syncs real subagent transcripts', () => {
+  const agg = new TelemetryAggregator({});
+  const t0 = 1_765_000_000_000;
+
+  agg.applyTranscriptDelta('parent-1', {
+    ts: t0,
+    modelName: 'model-alpha',
+    phaseHint: 'Planning',
+    tokPerSec: 60,
+    usage: { total: 10_000, input: 8_000, output: 2_000, system: 4_000, history: 4_000, tools: 0 },
+    toolNames: ['invoke_subagent'],
+    subagentSpawn: {
+      conversationId: null,
+      name: 'Research Helper',
+      role: 'Research Helper',
+      model: 'inherit',
+      promptPreview: 'Inspect files'
+    }
+  });
+
+  agg.applyTranscriptDelta('parent-1', {
+    ts: t0 + 1000,
+    modelName: 'model-beta',
+    phaseHint: 'Coding',
+    tokPerSec: 120,
+    usage: { total: 20_000, input: 15_000, output: 5_000, system: 0, history: 12_000, tools: 3_000 },
+    subagentCreated: {
+      conversationId: 'child-1',
+      transcriptPath: '/tmp/child-1/transcript_full.jsonl'
+    }
+  });
+
+  // Latest contextUsed reflects latest turn (15k + 5k = 20k) rather than monotonic max
+  assert.equal(agg.conversations['parent-1'].contextUsed, 20_000);
+
+  agg.applyHookEvent({ ts: t0 + 1500, event: 'SessionStart', conversationId: 'child-1', modelName: 'model-flash' });
+  agg.applyTranscriptDelta('child-1', {
+    ts: t0 + 2500,
+    modelName: 'model-flash',
+    phaseHint: 'Research',
+    tokPerSec: 150,
+    toolNames: ['read_file'],
+    usage: { total: 15_000, input: 14_000, output: 1_000, system: 5_000, history: 9_000, tools: 0 }
+  });
+  agg.applyHookEvent({ ts: t0 + 4500, event: 'Stop', conversationId: 'child-1' });
+
+  const list = agg.buildSummaryList(t0 + 5000);
+  const parentSummary = list.find((c) => c.id === 'parent-1');
+  assert.ok(parentSummary);
+  assert.equal(parentSummary.subagents.length, 1);
+  assert.equal(parentSummary.subagents[0].id, 'child-1');
+  assert.equal(parentSummary.subagents[0].tokens, 15_000);
+  assert.equal(parentSummary.subagents[0].status, 'done');
+  assert.deepEqual(parentSummary.subagents[0].steps, ['read_file']);
+
+  assert.equal(parentSummary.derived.mainAgentTokens, 30_000);
+  assert.equal(parentSummary.derived.subTotalTokens, 15_000);
+  assert.equal(parentSummary.derived.grandTotal, 45_000);
+  assert.equal(parentSummary.derived.modelUsage.length, 3);
+  assert.equal(parentSummary.derived.modelUsage[0].model, 'model-beta');
+  assert.equal(parentSummary.derived.modelUsage[0].tokens, 20_000);
+  assert.equal(parentSummary.derived.modelUsage[1].model, 'model-flash');
+  assert.equal(parentSummary.derived.modelUsage[1].tokens, 15_000);
+  assert.equal(parentSummary.derived.modelUsage[2].model, 'model-alpha');
+  assert.equal(parentSummary.derived.modelUsage[2].tokens, 10_000);
+
+  // Unrelated GENERIC output containing subagentCreated without invoke_subagent must be ignored
+  agg.applyTranscriptDelta('unrelated-1', {
+    ts: t0 + 6000,
+    usage: { total: 0, input: 0, output: 0, system: 0, history: 0, tools: 0 },
+    subagentCreated: { conversationId: 'child-1', transcriptPath: '/tmp/child-1/transcript_full.jsonl' }
+  });
+  assert.equal(agg.conversations['unrelated-1'].subagents.length, 0);
+  assert.equal(agg.conversations['child-1'].parentConversationId, 'parent-1');
 });

@@ -1,7 +1,7 @@
 # oh-my-agy 架构与详细工程设计方案
 
 > **版本基线**：V1.0（100% 官方插件 API · 零封号风险路线）  
-> **设计参考原型**：[oh-my-agy-demo.html](../demo/oh-my-agy-demo.html)  
+> **设计参考原型**：[oh-my-agy-demo.html](../mock/oh-my-agy-demo.html)  
 > **运行目标**：Google Antigravity Desktop 2.0（macOS 优先，全面兼容 Windows）
 
 ---
@@ -119,8 +119,8 @@ oh-my-agy/
 ├── hooks.json                      # 官方 6 阶段生命周期钩子声明
 ├── README.md
 ├── LICENSE
-├── demo/
-│   └── oh-my-agy-demo.html         # 已定型的离线交互效果原型
+├── mock/
+│   └── oh-my-agy-demo.html         # 仅用于本地开发与界面调试的离线 mock 原型
 ├── docs/
 │   └── architecture-and-design.md  # 本架构与详细工程方案文档
 ├── skills/

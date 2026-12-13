@@ -79,7 +79,7 @@ export function readJsonSafe(filePath, fallback) {
  */
 export function createDefaultState() {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     settings: {
       ...DEFAULT_SETTINGS,
       stripOrder: DEFAULT_SETTINGS.stripOrder.slice(),
@@ -89,7 +89,8 @@ export function createDefaultState() {
     lastBackupSummary: '',
     conversations: {},
     hooksLog: [],
-    quotaBuckets: []
+    quotaBuckets: [],
+    tailerCursors: {}
   };
 }
 
@@ -111,8 +112,9 @@ export class PluginStore {
     }
     const base = createDefaultState();
     const s = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+    const isCurrentSchema = Number(raw.schemaVersion) >= 2;
     this.state = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       settings: {
         ...base.settings,
         ...s,
@@ -124,9 +126,10 @@ export class PluginStore {
       },
       activeConvId: typeof raw.activeConvId === 'string' ? raw.activeConvId : null,
       lastBackupSummary: typeof raw.lastBackupSummary === 'string' ? raw.lastBackupSummary : '',
-      conversations: raw.conversations && typeof raw.conversations === 'object' ? raw.conversations : {},
-      hooksLog: Array.isArray(raw.hooksLog) ? raw.hooksLog.slice(0, 50) : [],
-      quotaBuckets: Array.isArray(raw.quotaBuckets) ? raw.quotaBuckets : []
+      conversations: isCurrentSchema && raw.conversations && typeof raw.conversations === 'object' ? raw.conversations : {},
+      hooksLog: isCurrentSchema && Array.isArray(raw.hooksLog) ? raw.hooksLog.slice(0, 50) : [],
+      quotaBuckets: isCurrentSchema && Array.isArray(raw.quotaBuckets) ? raw.quotaBuckets : [],
+      tailerCursors: isCurrentSchema && raw.tailerCursors && typeof raw.tailerCursors === 'object' ? raw.tailerCursors : {}
     };
     return this.state;
   }

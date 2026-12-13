@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -125,6 +125,43 @@ test('hooks/observe.mjs executes quickly, appends events, and handles 0-token Pr
 
     const eventsLog = readFileSync(join(dataDir, 'events', 'events.ndjson'), 'utf8').trim().split('\n');
     assert.equal(eventsLog.length, 5);
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('PluginStore persists tailerCursors (v2) and resets legacy v1 inflated telemetry on load', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'oma-migrate-'));
+  try {
+    const store = new PluginStore(dataDir);
+    writeFileSync(
+      store.statePath,
+      JSON.stringify({
+        schemaVersion: 1,
+        settings: { lang: 'zh-CN', budgetCap5hM: 9.0 },
+        lastBackupSummary: 'archive-backup-2026-12-13.json (1 sessions)',
+        conversations: { c1: { id: 'c1', totalTokens: 99_999_999 } },
+        hooksLog: [{ event: 'Stop' }],
+        quotaBuckets: [{ ts: 1000, tokens: 99_999_999 }]
+      }),
+      'utf8'
+    );
+
+    const loaded = store.load();
+    assert.equal(loaded.schemaVersion, 2);
+    assert.equal(loaded.settings.lang, 'zh-CN');
+    assert.equal(loaded.settings.budgetCap5hM, 9.0);
+    assert.equal(loaded.lastBackupSummary, 'archive-backup-2026-12-13.json (1 sessions)');
+    assert.deepEqual(loaded.conversations, {});
+    assert.deepEqual(loaded.hooksLog, []);
+    assert.deepEqual(loaded.quotaBuckets, []);
+    assert.deepEqual(loaded.tailerCursors, {});
+
+    loaded.tailerCursors['/tmp/events.ndjson'] = { byteOffset: 512, ino: 42, partialLine: '' };
+    store.save();
+
+    const reloaded = new PluginStore(dataDir).load();
+    assert.equal(reloaded.tailerCursors['/tmp/events.ndjson'].byteOffset, 512);
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
   }

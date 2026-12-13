@@ -22,6 +22,8 @@ test('en.json and zh-CN.json have 100% key parity and zero jargon', () => {
     [zh.tabSessions, zh.tabSubagents, zh.tabTelemetry, zh.tabSettings],
     ['会话', '子代理', '统计', '设置']
   );
+  assert.equal(zh.chimeBtnLabel, '通知');
+  assert.equal(zh.stripBtnLabel, '状态条');
 
   const zhRaw = JSON.stringify(zh);
   assert.equal(/\b(L1|L2)\b/.test(zhRaw), false);
@@ -40,5 +42,6 @@ test('AUX_PANE web bundle obeys performance and zero-unsafe-DOM guardrails', () 
   assert.equal(/innerHTML/.test(js) || /innerHTML/.test(html), false);
   assert.equal(/[\u{1F512}\u{1F513}]/u.test(css + js + html), false);
   assert.match(css, /\.aux-telemetry-strip\s*\{[\s\S]*?flex-wrap:\s*nowrap/);
-  assert.match(js, /createPinSvg/);
+  assert.equal(js.includes('auxSearchInput'), false);
+  assert.equal(js.includes('session-list'), false);
 });

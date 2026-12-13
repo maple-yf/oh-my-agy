@@ -57,7 +57,7 @@
 
 ### 1. 完整工作区交互布局预览
 
-> 说明：下图来自离线交互原型（[demo/oh-my-agy-demo.html](demo/oh-my-agy-demo.html)）的 Chromium 实机高清渲染，直观展示「宿主原版左侧会话列表与底部输入框 + 中间聊天流卡片 / `sidecar://` 深链胶囊 + 右侧官方 `AUX_PANE` 面板」的整体协作关系。
+> 说明：下图来自离线交互原型（[mock/oh-my-agy-demo.html](mock/oh-my-agy-demo.html)）的 Chromium 实机高清渲染，直观展示「宿主原版左侧会话列表与底部输入框 + 中间聊天流卡片 / `sidecar://` 深链胶囊 + 右侧官方 `AUX_PANE` 面板」的整体协作关系。
 
 <p align="center">
   <img src="docs/screenshots/workspace-overview.png" alt="oh-my-agy 完整工作区交互布局预览" width="100%" />
@@ -178,7 +178,7 @@ node scripts/package-release.mjs
 
 更多分层微内核设计、合规边界与数据流细节，请参阅：
 - 工程架构设计文档：[docs/architecture-and-design.md](docs/architecture-and-design.md)
-- 完整交互原型文件：[demo/oh-my-agy-demo.html](demo/oh-my-agy-demo.html)
+- 完整交互原型文件：[mock/oh-my-agy-demo.html](mock/oh-my-agy-demo.html)
 
 ---
 
