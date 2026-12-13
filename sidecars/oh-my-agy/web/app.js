@@ -98,6 +98,39 @@
     return node;
   }
 
+  function formatDuration(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = String(Math.floor(s / 3600)).padStart(2, "0");
+    const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+    const rem = String(s % 60).padStart(2, "0");
+    return h + ":" + m + ":" + rem;
+  }
+
+  function formatMillions(tokens) {
+    return ((Number(tokens) || 0) / 1000000).toFixed(1) + "M";
+  }
+
+  function formatCompactK(tokens) {
+    const val = Number(tokens) || 0;
+    if (val >= 1000000) return formatMillions(val);
+    return (val / 1000).toFixed(1) + "k";
+  }
+
+  function showToast(msg, tone) {
+    const stack = document.getElementById("toastStack");
+    if (!stack) return;
+    const item = el(
+      "div",
+      { className: "toast-item" },
+      el("span", { className: tone === "bad" ? "toast-dot is-bad" : "toast-dot" }),
+      el("span", { textContent: msg })
+    );
+    stack.appendChild(item);
+    window.setTimeout(() => {
+      if (item.parentNode) item.parentNode.removeChild(item);
+    }, 3000);
+  }
+
   function getActiveConv() {
     if (uiState.snapshot.activeConversation) return uiState.snapshot.activeConversation;
     const convs = uiState.snapshot.conversations || [];
@@ -996,18 +1029,26 @@
   }
 
   async function pullState(force) {
+    let data;
     try {
       const convId = uiState.activeConvId || (window.sidecar && window.sidecar.conversationId) || "";
       const params = new URLSearchParams();
       if (convId) params.set("conversationId", convId);
       if (!force && uiState.etag) params.set("etag", uiState.etag);
-      const data = await apiGet("/api/state?" + params.toString());
-      if (!data || data.unchanged) return;
-      uiState.etag = data.etag || "";
-      uiState.snapshot = data;
-      renderAll();
+      data = await apiGet("/api/state?" + params.toString());
     } catch {
       // Keep last known good snapshot during transient sidecar restarts
+      return;
+    }
+    if (!data || data.unchanged) return;
+    uiState.etag = data.etag || "";
+    uiState.snapshot = data;
+    try {
+      renderAll();
+    } catch (err) {
+      if (typeof console !== "undefined" && typeof console.error === "function") {
+        console.error("[oh-my-agy] renderAll failed:", err);
+      }
     }
   }
 

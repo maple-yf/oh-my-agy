@@ -1,0 +1,296 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { TelemetryAggregator } from '../core/telemetry-aggregator.mjs';
+import { QuotaForecaster } from '../core/quota-forecaster.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const WEB_DIR = resolve(__dirname, '../web');
+
+function createMockDom() {
+  const byId = new Map();
+
+  class FakeClassList {
+    constructor(node) {
+      this.node = node;
+    }
+    _set() {
+      return new Set(String(this.node.className || '').split(/\s+/).filter(Boolean));
+    }
+    _save(set) {
+      this.node.className = Array.from(set).join(' ');
+    }
+    add(...cls) {
+      const s = this._set();
+      cls.forEach((c) => s.add(c));
+      this._save(s);
+    }
+    remove(...cls) {
+      const s = this._set();
+      cls.forEach((c) => s.delete(c));
+      this._save(s);
+    }
+    toggle(c, force) {
+      const s = this._set();
+      const shouldAdd = force !== undefined ? Boolean(force) : !s.has(c);
+      if (shouldAdd) s.add(c);
+      else s.delete(c);
+      this._save(s);
+      return shouldAdd;
+    }
+    contains(c) {
+      return this._set().has(c);
+    }
+  }
+
+  class FakeNode {
+    constructor(tagName, id = '') {
+      this.tagName = String(tagName).toUpperCase();
+      this._id = id;
+      this.className = '';
+      this.classList = new FakeClassList(this);
+      this.children = [];
+      this.parentNode = null;
+      this.attributes = {};
+      this.dataset = {};
+      this.listeners = {};
+      this._textContent = '';
+      this.value = '';
+      this.checked = false;
+      this.selected = false;
+      if (id) byId.set(id, this);
+    }
+    get id() {
+      return this._id;
+    }
+    set id(v) {
+      this._id = String(v);
+      if (this._id) byId.set(this._id, this);
+    }
+    get textContent() {
+      if (this.children.length === 0) return this._textContent;
+      return this._textContent + this.children.map((c) => c.textContent).join('');
+    }
+    set textContent(v) {
+      this.children = [];
+      this._textContent = String(v ?? '');
+    }
+    setAttribute(k, v) {
+      this.attributes[k] = String(v);
+      if (k === 'id') this.id = v;
+    }
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentNode = null;
+      }
+      return child;
+    }
+    replaceChildren(...nodes) {
+      this._textContent = '';
+      this.children = [];
+      for (const n of nodes) {
+        if (n) this.appendChild(n);
+      }
+    }
+    addEventListener(evt, fn) {
+      const key = String(evt).toLowerCase();
+      if (!this.listeners[key]) this.listeners[key] = [];
+      this.listeners[key].push(fn);
+    }
+    async click() {
+      const fns = this.listeners.click || [];
+      for (const fn of fns) {
+        await fn({ target: this, stopPropagation() {} });
+      }
+    }
+    contains(target) {
+      if (target === this) return true;
+      return this.children.some((c) => typeof c.contains === 'function' && c.contains(target));
+    }
+  }
+
+  const docListeners = {};
+  const document = {
+    lang: 'en',
+    hidden: false,
+    documentElement: { lang: 'en' },
+    createElement(tag) {
+      return new FakeNode(tag);
+    },
+    createTextNode(txt) {
+      const n = new FakeNode('#text');
+      n._textContent = String(txt ?? '');
+      return n;
+    },
+    getElementById(id) {
+      return byId.get(id) || null;
+    },
+    querySelector() {
+      return null;
+    },
+    addEventListener(evt, fn) {
+      const key = String(evt).toLowerCase();
+      if (!docListeners[key]) docListeners[key] = [];
+      docListeners[key].push(fn);
+    }
+  };
+
+  for (const id of [
+    'auxPane',
+    'auxEntrypointBadge',
+    'auxThemeSelect',
+    'langToggleBtn',
+    'chimeToggleBtn',
+    'stripConfigBtn',
+    'stripConfigPopover',
+    'stripPopTitle',
+    'stripResetBtn',
+    'stripPopList',
+    'auxTelemetryStrip',
+    'auxTabBar',
+    'auxBody',
+    'compliancePillText',
+    'footerMetaText',
+    'toastStack'
+  ]) {
+    new FakeNode('div', id);
+  }
+  byId.get('stripConfigPopover').className = 'strip-popover is-hidden';
+
+  return { document, byId };
+}
+
+test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceErrors across locales', async () => {
+  const enDict = JSON.parse(readFileSync(resolve(WEB_DIR, 'locales/en.json'), 'utf8'));
+  const zhDict = JSON.parse(readFileSync(resolve(WEB_DIR, 'locales/zh-CN.json'), 'utf8'));
+  const appSource = readFileSync(resolve(WEB_DIR, 'app.js'), 'utf8');
+
+  const now = Date.now();
+  const forecaster = new QuotaForecaster();
+  const agg = new TelemetryAggregator({}, forecaster);
+  agg.applyHookEvent({ ts: now - 5000, event: 'SessionStart', conversationId: 'conv-live', workspaceName: 'oh-my-agy', modelName: 'gemini-4-neon-medium' });
+  agg.applyTranscriptDelta('conv-live', {
+    ts: now - 3000,
+    modelName: 'gemini-4-neon-medium',
+    phaseHint: 'Coding',
+    tokPerSec: 85,
+    usage: { total: 42000, input: 38000, output: 4000, system: 10000, history: 25000, tools: 3000 },
+    toolNames: ['invoke_subagent'],
+    subagentSpawn: { conversationId: null, name: 'Repo Inspector', role: 'Research', model: 'inherit', promptPreview: 'Inspect files' }
+  });
+  agg.applyTranscriptDelta('conv-live', {
+    ts: now - 2000,
+    usage: { total: 0, input: 0, output: 0, system: 0, history: 0, tools: 0 },
+    subagentCreated: { conversationId: 'sub-live', transcriptPath: '/tmp/sub.jsonl' }
+  });
+  agg.applyHookEvent({ ts: now - 1500, event: 'SessionStart', conversationId: 'sub-live', modelName: 'gemini-4-flash' });
+  agg.applyTranscriptDelta('sub-live', {
+    ts: now - 1000,
+    modelName: 'gemini-4-flash',
+    phaseHint: 'Research',
+    tokPerSec: 120,
+    toolNames: ['read_file'],
+    usage: { total: 12000, input: 11000, output: 1000, system: 4000, history: 7000, tools: 0 }
+  });
+  agg.applyHookEvent({ ts: now - 500, event: 'Stop', conversationId: 'sub-live' });
+
+  const settings = {
+    auxTheme: 'follow',
+    lang: 'zh-CN',
+    chimeEnabled: true,
+    stripOrder: ['context', 'quota5h', 'quota7d', 'speed', 'model'],
+    stripVisible: { context: true, quota5h: true, quota7d: true, speed: true, model: true },
+    archiveThresholdDays: 7,
+    pinProtect: true,
+    budgetCap5hM: 4.5,
+    budgetCap7dM: 18.0,
+    hotUpdateEnabled: true
+  };
+
+  const { document, byId } = createMockDom();
+  const consoleErrors = [];
+
+  const fetchImpl = async (path, opts = {}) => {
+    if (path === '/locales/en.json') return { json: async () => enDict };
+    if (path === '/locales/zh-CN.json') return { json: async () => zhDict };
+    if (path.startsWith('/api/settings')) {
+      Object.assign(settings, JSON.parse(opts.body || '{}'));
+      return { json: async () => ({ ok: true, settings: { ...settings } }) };
+    }
+    if (path.startsWith('/api/state')) {
+      const conversations = agg.buildSummaryList(now);
+      const activeConversation = conversations.find((c) => !c.isSubagent) || null;
+      return {
+        json: async () => ({
+          etag: 'etag-' + settings.lang,
+          activeConvId: activeConversation?.id || null,
+          activeConversation,
+          conversations,
+          settings: { ...settings },
+          lastBackupSummary: '',
+          hooksLog: [{ ts: now - 500, event: 'Stop', conversationId: 'sub-live', modelName: 'gemini-4-flash' }],
+          quotaForecast: forecaster.getSnapshot(now, settings),
+          manifests: { 'plugin.json': { name: 'oh-my-agy', version: '1.0.1' } }
+        })
+      };
+    }
+    throw new Error('Unexpected fetch path: ' + path);
+  };
+
+  const sandbox = {
+    document,
+    navigator: { clipboard: { writeText: async () => {} } },
+    URLSearchParams,
+    console: {
+      log: () => {},
+      warn: () => {},
+      error: (...args) => consoleErrors.push(args.map(String).join(' '))
+    },
+    fetch: fetchImpl
+  };
+  sandbox.window = {
+    fetch: fetchImpl,
+    setTimeout: () => 0,
+    setInterval: () => 0,
+    addEventListener: () => {},
+    location: { reload: () => {} }
+  };
+
+  vm.runInNewContext(appSource, sandbox, { filename: 'app.js' });
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.deepEqual(consoleErrors, []);
+  assert.equal(byId.get('chimeToggleBtn').textContent, '通知');
+  assert.equal(byId.get('stripConfigBtn').textContent, '状态条');
+  assert.ok(byId.get('auxTelemetryStrip').children.length > 0);
+  assert.equal(byId.get('auxTabBar').children.length, 4);
+  assert.ok(byId.get('auxBody').children.length > 0);
+  assert.match(byId.get('auxBody').textContent, /gemini-4-neon-medium/);
+  assert.match(byId.get('auxBody').textContent, /54\.0k/);
+
+  for (let i = 0; i < 4; i++) {
+    await byId.get('auxTabBar').children[i].click();
+    assert.ok(byId.get('auxBody').children.length > 0, `Tab ${i} rendered empty body`);
+  }
+
+  await byId.get('langToggleBtn').click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(byId.get('chimeToggleBtn').textContent, 'Bell');
+  assert.equal(byId.get('stripConfigBtn').textContent, 'Strip');
+
+  for (let i = 0; i < 4; i++) {
+    await byId.get('auxTabBar').children[i].click();
+    assert.ok(byId.get('auxBody').children.length > 0, `EN Tab ${i} rendered empty body`);
+  }
+  assert.deepEqual(consoleErrors, []);
+});
