@@ -5,4 +5,4 @@ description: Render a compact inline <agent-embed> live telemetry & subagent sna
 
 # /oma-report
 
-When the user invokes `/oma-report`, provide a brief status note and link `[Oh-My-Agy](sidecar://oh-my-agy/)` or embed a compact snapshot if appropriate without modifying host files.
+When the user invokes `/oma-report`, provide a brief status note and link `[Oh-My-Agy](sidecar://oh-my-agy/oh-my-agy/)` or embed a compact snapshot if appropriate without modifying host files.

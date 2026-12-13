@@ -75,7 +75,7 @@ test('hooks/observe.mjs executes quickly, appends events, and handles 0-token Pr
     assert.equal(res.terminationBehavior, 'terminate');
     assert.equal(res.injectSteps[0].systemMessage.systemMessage, '');
     assert.match(res.injectSteps[0].systemMessage.metadata.user_markdown, /ETA 2h 10m/);
-    assert.match(res.injectSteps[0].systemMessage.metadata.user_markdown, /sidecar:\/\/oh-my-agy\//);
+    assert.match(res.injectSteps[0].systemMessage.metadata.user_markdown, /sidecar:\/\/oh-my-agy\/oh-my-agy\//);
 
     const normalOut = execFileSync(process.execPath, [HOOK_SCRIPT], {
       input: JSON.stringify({

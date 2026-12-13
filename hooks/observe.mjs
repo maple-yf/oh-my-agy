@@ -72,7 +72,7 @@ function formatZeroTokenMarkdown(cmd, payload, state) {
       '### Oh-My-Agy Subagents *(0 Tokens · Local)*',
       ...lines,
       '',
-      '[Open Oh-My-Agy Pane](sidecar://oh-my-agy/)'
+      '[Open Oh-My-Agy Pane](sidecar://oh-my-agy/oh-my-agy/)'
     ].join('\n');
   }
 
@@ -86,7 +86,7 @@ function formatZeroTokenMarkdown(cmd, payload, state) {
       `- Active: **${active}** · Pinned: **${pinned}** · Archived: **${archived}**`,
       `- Last Backup: \`${state?.lastBackupSummary || 'none'}\``,
       '',
-      '[Open Oh-My-Agy Pane](sidecar://oh-my-agy/)'
+      '[Open Oh-My-Agy Pane](sidecar://oh-my-agy/oh-my-agy/)'
     ].join('\n');
   }
 
@@ -102,7 +102,7 @@ function formatZeroTokenMarkdown(cmd, payload, state) {
     `- Session Tokens: **${formatMillions(conv?.totalTokens || 0)}** · Context: **${derived ? derived.contextPct : 0}%**`,
     `- Local 5h Quota: **${eta5h}** · 7d Quota: **${eta7d}**`,
     '',
-    '[Open Oh-My-Agy Pane](sidecar://oh-my-agy/)'
+    '[Open Oh-My-Agy Pane](sidecar://oh-my-agy/oh-my-agy/)'
   ].join('\n');
 }
 
