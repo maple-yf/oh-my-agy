@@ -1,0 +1,148 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SidecarApp } from 'sidecar_sdk';
+import { ArchiveBackupService } from './core/archive-service.mjs';
+import { QuotaForecaster } from './core/quota-forecaster.mjs';
+import { PluginStore, resolveWithin } from './core/store.mjs';
+import { TelemetryAggregator } from './core/telemetry-aggregator.mjs';
+import { TranscriptTailer } from './core/transcript-tailer.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const INDEX_HTML_PATH = join(__dirname, 'web', 'index.html');
+const ACTIVE_SYNC_MS = 1000;
+
+const store = new PluginStore();
+store.load();
+
+const forecaster = new QuotaForecaster(store.state.quotaBuckets);
+const aggregator = new TelemetryAggregator(store.state.conversations, forecaster);
+const archiveService = new ArchiveBackupService();
+const tailer = new TranscriptTailer();
+const eventsPath = resolveWithin(store.dataDir, 'events/events.ndjson');
+const archiveDir = resolveWithin(store.dataDir, 'archives');
+
+function parseHookLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+}
+
+function syncIncrementalState(nowMs = Date.now()) {
+  let dirty = false;
+
+  const hookBatch = tailer.tailFile(eventsPath, parseHookLine);
+  for (const ev of hookBatch.entries) {
+    aggregator.applyHookEvent(ev);
+    store.state.hooksLog.unshift(ev);
+    if (store.state.hooksLog.length > 50) store.state.hooksLog.length = 50;
+    dirty = true;
+  }
+
+  for (const conv of Object.values(aggregator.conversations)) {
+    if (!conv.transcriptPath) continue;
+    const tBatch = tailer.tailFile(conv.transcriptPath);
+    if (tBatch.reset) {
+      conv.totalTokens = 0;
+      conv.breakdown = { system: 0, history: 0, tools: 0, output: 0 };
+      conv.stages = { planning: 0, research: 0, coding: 0, verification: 0 };
+    }
+    for (const delta of tBatch.entries) {
+      aggregator.applyTranscriptDelta(conv.id, delta);
+      dirty = true;
+    }
+  }
+
+  const quotaForecast = forecaster.getSnapshot(nowMs, store.state.settings);
+  store.state.quotaBuckets = forecaster.exportBuckets();
+  store.state.quotaForecast = quotaForecast;
+
+  if (dirty) {
+    store.save();
+  }
+  return quotaForecast;
+}
+
+const app = new SidecarApp();
+
+app.page('/', () => readFileSync(INDEX_HTML_PATH, 'utf8'));
+
+app.api('/api/state', (data = {}) => {
+  const nowMs = Date.now();
+  const quotaForecast = syncIncrementalState(nowMs);
+  const conversations = aggregator.buildSummaryList(nowMs);
+  const activeConvId = data.conversationId || app.config?.conversationId || store.state.activeConvId || (conversations[0]?.id ?? null);
+
+  const payload = {
+    activeConvId,
+    conversations,
+    settings: store.state.settings,
+    lastBackupSummary: store.state.lastBackupSummary,
+    hooksLog: store.state.hooksLog,
+    quotaForecast
+  };
+
+  const etag = createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 24);
+  if (data.etag && data.etag === etag) {
+    return { unchanged: true, etag };
+  }
+  return { ...payload, etag };
+}, 'GET');
+
+app.api('/api/settings', (body = {}) => {
+  const settings = store.updateSettings(body);
+  return { ok: true, settings };
+}, 'POST');
+
+app.api('/api/sessions/pin', (body = {}) => {
+  const conv = store.state.conversations[body.convId];
+  if (!conv) return { ok: false, error: 'Conversation not found' };
+  conv.pinned = typeof body.pinned === 'boolean' ? body.pinned : !conv.pinned;
+  store.save();
+  return { ok: true, convId: conv.id, pinned: conv.pinned };
+}, 'POST');
+
+app.api('/api/archive/toggle', (body = {}) => {
+  const conv = store.state.conversations[body.convId];
+  if (!conv) return { ok: false, error: 'Conversation not found' };
+  conv.archived = typeof body.archived === 'boolean' ? body.archived : !conv.archived;
+  store.save();
+  return { ok: true, convId: conv.id, archived: conv.archived };
+}, 'POST');
+
+app.api('/api/archive/sweep', () => {
+  const res = archiveService.sweepInactive(store.state.conversations, {
+    thresholdDays: store.state.settings.archiveThresholdDays,
+    pinProtect: store.state.settings.pinProtect
+  });
+  store.save();
+  return { ok: true, ...res };
+}, 'POST');
+
+app.api('/api/archive/export', () => {
+  const res = archiveService.exportBackup(store.state.conversations, archiveDir, {
+    pinProtect: store.state.settings.pinProtect
+  });
+  store.state.lastBackupSummary = res.summary;
+  store.save();
+  return { ok: true, ...res };
+}, 'POST');
+
+if (existsSync(eventsPath)) {
+  syncIncrementalState(Date.now());
+}
+
+const timer = setInterval(() => {
+  const hasWorking = Object.values(aggregator.conversations).some((c) => c.status === 'working');
+  if (hasWorking || existsSync(eventsPath)) {
+    syncIncrementalState(Date.now());
+  }
+}, ACTIVE_SYNC_MS);
+timer.unref();
+
+app.run();

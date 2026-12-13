@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { TranscriptTailer, parseTranscriptLine } from '../core/transcript-tailer.mjs';
+
+test('parseTranscriptLine extracts usageMetadata, snake_case usage, and subagent spawns', () => {
+  const camel = parseTranscriptLine(JSON.stringify({
+    stepIdx: 3,
+    modelName: 'Gemini 4 Neon',
+    durationMs: 2000,
+    usageMetadata: { promptTokenCount: 1200, candidatesTokenCount: 400, systemTokenCount: 200, toolTokenCount: 300 }
+  }));
+  assert.equal(camel.modelName, 'Gemini 4 Neon');
+  assert.equal(camel.usage.total, 1600);
+  assert.equal(camel.usage.history, 700);
+  assert.equal(camel.tokPerSec, 200);
+
+  const sub = parseTranscriptLine(JSON.stringify({
+    toolCall: { name: 'invoke_subagent', args: { Role: 'Code Reviewer', Model: 'Gemini 4 Flash' } },
+    subagentConversationId: 'sub-99'
+  }));
+  assert.equal(sub.subagentSpawn.conversationId, 'sub-99');
+  assert.equal(sub.subagentSpawn.name, 'Code Reviewer');
+  assert.equal(sub.subagentSpawn.model, 'Gemini 4 Flash');
+  assert.equal(parseTranscriptLine('not json'), null);
+});
+
+test('TranscriptTailer reads incrementally, buffers partial lines, and resets on truncation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oma-tailer-'));
+  const file = join(dir, 'transcript.jsonl');
+  try {
+    writeFileSync(file, JSON.stringify({ modelName: 'Gemini 4 Neon', usage: { input_tokens: 100, output_tokens: 50 } }) + '\n', 'utf8');
+    const tailer = new TranscriptTailer();
+
+    const batch1 = tailer.tailFile(file);
+    assert.equal(batch1.reset, false);
+    assert.equal(batch1.entries.length, 1);
+    assert.equal(batch1.entries[0].usage.total, 150);
+
+    // Partial line without newline should stay buffered
+    const partialObj = JSON.stringify({ modelName: 'Claude Opus', note: '中文分割测试', usage: { input_tokens: 200, output_tokens: 100 } });
+    const half = Math.floor(partialObj.length / 2);
+    appendFileSync(file, partialObj.slice(0, half), 'utf8');
+    const batch2 = tailer.tailFile(file);
+    assert.equal(batch2.entries.length, 0);
+
+    appendFileSync(file, partialObj.slice(half) + '\n', 'utf8');
+    const batch3 = tailer.tailFile(file);
+    assert.equal(batch3.entries.length, 1);
+    assert.equal(batch3.entries[0].usage.total, 300);
+
+    // File truncation resets cursor and re-reads from byte 0
+    writeFileSync(file, JSON.stringify({ modelName: 'Gemini 4 Flash', usage: { input_tokens: 40, output_tokens: 20 } }) + '\n', 'utf8');
+    const batch4 = tailer.tailFile(file);
+    assert.equal(batch4.reset, true);
+    assert.equal(batch4.entries.length, 1);
+    assert.equal(batch4.entries[0].usage.total, 60);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,17 @@
+{
+  "name": "oh-my-agy",
+  "displayName": "Oh-My-Agy",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "description": "Zero-risk official AUX_PANE telemetry, multi-session fleet monitor, subagent visualizer, 5h/7d quota exhaustion forecasting, and safe local archive for Antigravity Desktop.",
+  "author": {
+    "name": "oh-my-agy",
+    "url": "https://github.com/maple-yf/oh-my-agy"
+  },
+  "repository": "https://github.com/maple-yf/oh-my-agy",
+  "suggestedPrompts": [
+    "/oma",
+    "/oma-subagents",
+    "/oma-report"
+  ]
+}
