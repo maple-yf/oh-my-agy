@@ -286,19 +286,23 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   assert.deepEqual(consoleErrors, []);
   assert.equal(byId.get('langToggleBtn').textContent, '中文');
   assert.ok(byId.get('auxTelemetryStrip').children.length > 0);
+  const stripText = byId.get('auxTelemetryStrip').textContent;
+  assert.match(stripText, /5h \d+% · 4h \d{2}m/);
+  assert.match(stripText, /7d \d+% · 6d 23h/);
   assert.equal(byId.get('auxTabBar').children.length, 4);
   assert.ok(byId.get('auxBody').children.length > 0);
   assert.match(byId.get('auxBody').textContent, /gemini-4-neon-medium/);
   assert.match(byId.get('auxBody').textContent, /74\.0k/);
   assert.match(byId.get('auxBody').textContent, /512\.0k/);
 
-  // Telemetry tab (index 2): verify both main Orchestrator models, aligned stage total, and real ETA
+  // Telemetry tab (index 2): verify both main Orchestrator models, aligned stage total, reset countdown, and real ETA
   await byId.get('auxTabBar').children[2].click();
   const telText = byId.get('auxBody').textContent;
   assert.match(telText, /gemini-4-neon-medium \(42\.0k\) \+ gemini-4-hydrogen-xhigh \(20\.0k\)/);
   assert.match(telText, /合计 74\.0k/);
   assert.match(telText, /各阶段 Token74\.0k/);
   assert.match(telText, /已用: 3\.0M \/ 25\.0M/);
+  assert.match(telText, /重置倒计时: 4h \d{2}m/);
   assert.match(telText, /预计耗尽: \d+h \d{2}m/);
 
   // Settings tab (index 3): verify Auto-Archive & Quota Caps cards are removed

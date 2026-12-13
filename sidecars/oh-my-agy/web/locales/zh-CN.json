@@ -77,6 +77,7 @@
   "quotaUsed": "已用",
   "quotaRemaining": "剩余",
   "quotaBurnRate": "消耗速率",
+  "quotaResetIn": "重置倒计时",
   "quotaEtaPrefix": "预计耗尽",
   "quotaPerHourUnit": "/小时",
   "quotaWarnExhaust": "重置前可能耗尽",

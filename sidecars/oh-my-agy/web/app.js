@@ -212,7 +212,7 @@
         );
       } else if (mod === "quota5h") {
         const w5 = q && q.window5h;
-        const txt = w5 ? "5h " + Math.round(w5.usedPct) + "% · " + w5.etaFormatted : "5h 0%";
+        const txt = w5 ? "5h " + Math.round(w5.usedPct) + "% · " + (w5.resetFormatted || "--") : "5h 0%";
         const dotCls = w5 && (w5.severity === "exhausted" || w5.severity === "critical")
           ? "strip-pill-dot is-bad"
           : w5 && w5.severity === "warn" ? "strip-pill-dot is-warn" : "strip-pill-dot is-info";
@@ -224,7 +224,7 @@
         );
       } else if (mod === "quota7d") {
         const w7 = q && q.window7d;
-        const txt = w7 ? "7d " + Math.round(w7.usedPct) + "% · " + w7.etaFormatted : "7d 0%";
+        const txt = w7 ? "7d " + Math.round(w7.usedPct) + "% · " + (w7.resetFormatted || "--") : "7d 0%";
         const dotCls = w7 && (w7.severity === "exhausted" || w7.severity === "critical")
           ? "strip-pill-dot is-bad"
           : w7 && w7.severity === "warn" ? "strip-pill-dot is-warn" : "strip-pill-dot is-info";
@@ -742,6 +742,7 @@
         }),
         el("div", { className: "subagent-stat-k tabular", textContent: t("quotaRemaining") + ": " + formatCompactK(w ? w.remainingTokens : 0) }),
         el("div", { className: "subagent-stat-k tabular", textContent: t("quotaBurnRate") + ": " + rateTxt }),
+        el("div", { className: "subagent-stat-k tabular", textContent: t("quotaResetIn") + ": " + (w ? (w.resetFormatted || "--") : "--") }),
         el("div", {
           className: "subagent-stat-v tabular",
           style: "font-size:11px",

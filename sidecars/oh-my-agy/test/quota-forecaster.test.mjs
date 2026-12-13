@@ -7,7 +7,8 @@ import {
   QuotaForecaster,
   SEVEN_DAYS_MS,
   forecastWindow,
-  formatEta
+  formatEta,
+  formatResetDuration
 } from '../core/quota-forecaster.mjs';
 
 test('formatEta formats boundary durations accurately', () => {
@@ -16,6 +17,14 @@ test('formatEta formats boundary durations accurately', () => {
   assert.equal(formatEta(18 * 60 * 1000), '18m');
   assert.equal(formatEta(102 * 60 * 1000), '1h 42m');
   assert.equal(formatEta(60 * ONE_HOUR_MS), '2.5d');
+});
+
+test('formatResetDuration formats 5h and 7d window reset countdowns', () => {
+  assert.equal(formatResetDuration(null), '--');
+  assert.equal(formatResetDuration(0), '0m');
+  assert.equal(formatResetDuration(42 * 60 * 1000), '42m');
+  assert.equal(formatResetDuration((1 * 60 + 48) * 60 * 1000), '1h 48m');
+  assert.equal(formatResetDuration((6 * 24 + 22) * ONE_HOUR_MS), '6d 22h');
 });
 
 test('forecastWindow classifies exhausted, idle, ok, warn, and critical', () => {
@@ -109,8 +118,10 @@ test('QuotaForecaster merges external buckets and computes realistic 25M/120M ex
   assert.equal(snap.window5h.remainingTokens, 21_000_000);
   assert.equal(snap.window5h.severity, 'warn');
   assert.match(snap.window5h.etaFormatted, /^\d+h \d{2}m$/);
+  assert.match(snap.window5h.resetFormatted, /^4h \d{2}m$/);
 
   assert.equal(snap.window7d.usedTokens, 14_000_000);
   assert.equal(snap.window7d.remainingTokens, 106_000_000);
   assert.match(snap.window7d.etaFormatted, /^\d+\.\dd$/);
+  assert.equal(snap.window7d.resetFormatted, '4d 23h');
 });

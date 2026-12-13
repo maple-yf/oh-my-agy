@@ -45,4 +45,6 @@ test('AUX_PANE web bundle obeys performance and zero-unsafe-DOM guardrails', () 
   assert.equal(html.includes('chimeToggleBtn'), false);
   assert.equal(html.includes('stripConfigBtn'), false);
   assert.equal(html.includes('stripConfigPopover'), false);
+  assert.equal(/\.aux-tab-btn(?:\[draggable="true"\])?\s*\{[^}]*cursor:\s*(?:grab|pointer)/.test(css), false);
+  assert.match(css, /\.aux-tab-btn\.is-dragging\s*\{[^}]*cursor:\s*grabbing/);
 });

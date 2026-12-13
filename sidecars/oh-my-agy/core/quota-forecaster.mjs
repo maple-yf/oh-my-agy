@@ -24,6 +24,27 @@ export function formatEta(etaMs) {
 }
 
 /**
+ * Format rolling window reset countdown milliseconds into compact duration (e.g. 1h 48m, 6d 22h).
+ */
+export function formatResetDuration(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '--';
+  if (ms <= 0) return '0m';
+  if (ms < ONE_HOUR_MS) {
+    return `${Math.max(1, Math.ceil(ms / 60000))}m`;
+  }
+  if (ms < ONE_DAY_MS) {
+    const totalMinutes = Math.round(ms / 60000);
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return `${hours}h ${String(mins).padStart(2, '0')}m`;
+  }
+  const totalHours = Math.floor(ms / ONE_HOUR_MS);
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  return `${days}d ${hours}h`;
+}
+
+/**
  * Compute exhaustion forecast metrics for a single rolling quota window.
  */
 export function forecastWindow({
@@ -172,22 +193,33 @@ export class QuotaForecaster {
     const rate7d = w7d.total / (7 * 24);
     const rate7dPerHour = 0.65 * rate24h + 0.35 * rate7d;
 
+    const resetInMs5h = w5h.earliest < Infinity ? Math.max(0, w5h.earliest + FIVE_HOURS_MS - nowMs) : null;
+    const resetInMs7d = w7d.earliest < Infinity ? Math.max(0, w7d.earliest + SEVEN_DAYS_MS - nowMs) : null;
+
     return {
       source: 'local-estimate',
       updatedAt: nowMs,
-      window5h: forecastWindow({
-        windowMs: FIVE_HOURS_MS,
-        capTokens: cap5h,
-        usedTokens: w5h.total,
-        burnRatePerHour: rate5hPerHour
-      }),
-      window7d: forecastWindow({
-        windowMs: SEVEN_DAYS_MS,
-        capTokens: cap7d,
-        usedTokens: w7d.total,
-        burnRatePerHour: rate7dPerHour,
-        minActiveRate: 200
-      })
+      window5h: {
+        ...forecastWindow({
+          windowMs: FIVE_HOURS_MS,
+          capTokens: cap5h,
+          usedTokens: w5h.total,
+          burnRatePerHour: rate5hPerHour
+        }),
+        resetInMs: resetInMs5h,
+        resetFormatted: formatResetDuration(resetInMs5h)
+      },
+      window7d: {
+        ...forecastWindow({
+          windowMs: SEVEN_DAYS_MS,
+          capTokens: cap7d,
+          usedTokens: w7d.total,
+          burnRatePerHour: rate7dPerHour,
+          minActiveRate: 200
+        }),
+        resetInMs: resetInMs7d,
+        resetFormatted: formatResetDuration(resetInMs7d)
+      }
     };
   }
 }
