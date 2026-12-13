@@ -212,25 +212,19 @@
         );
       } else if (mod === "quota5h") {
         const w5 = q && q.window5h;
-        const txt = w5 ? "5h " + Math.round(w5.usedPct) + "% · " + (w5.resetFormatted || "--") : "5h 0%";
-        const dotCls = w5 && (w5.severity === "exhausted" || w5.severity === "critical")
-          ? "strip-pill-dot is-bad"
-          : w5 && w5.severity === "warn" ? "strip-pill-dot is-warn" : "strip-pill-dot is-info";
+        const txt = w5 ? "5h " + formatCompactK(w5.usedTokens) + " · " + (w5.resetFormatted || "--") : "5h 0.0k";
         pills.push(
           el("div", { className: "strip-pill tabular", title: t("modQuota5h") },
-            el("span", { className: dotCls }),
+            el("span", { className: "strip-pill-dot is-info" }),
             el("span", { textContent: txt })
           )
         );
       } else if (mod === "quota7d") {
         const w7 = q && q.window7d;
-        const txt = w7 ? "7d " + Math.round(w7.usedPct) + "% · " + (w7.resetFormatted || "--") : "7d 0%";
-        const dotCls = w7 && (w7.severity === "exhausted" || w7.severity === "critical")
-          ? "strip-pill-dot is-bad"
-          : w7 && w7.severity === "warn" ? "strip-pill-dot is-warn" : "strip-pill-dot is-info";
+        const txt = w7 ? "7d " + formatCompactK(w7.usedTokens) + " · " + (w7.resetFormatted || "--") : "7d 0.0k";
         pills.push(
           el("div", { className: "strip-pill tabular", title: t("modQuota7d") },
-            el("span", { className: dotCls }),
+            el("span", { className: "strip-pill-dot is-info" }),
             el("span", { textContent: txt })
           )
         );
@@ -721,33 +715,17 @@
     );
 
     const q = uiState.snapshot.quotaForecast || {};
-    const buildQuotaBox = (title, w, defaultFill) => {
-      const pct = w ? w.usedPct : 0;
-      const fillCls = w && (w.severity === "exhausted" || w.severity === "critical")
-        ? " is-bad"
-        : w && w.severity === "warn" ? " is-warn" : defaultFill;
+    const buildQuotaBox = (title, w) => {
+      const usedTxt = formatCompactK(w ? w.usedTokens : 0);
       const rateTxt = w ? formatCompactK(w.burnRatePerHour) + t("quotaPerHourUnit") : "--";
-      const etaTxt = w ? (w.severity === "exhausted" ? t("quotaExhaustedLabel") : w.etaFormatted) : "--";
+      const resetTxt = w ? (w.resetFormatted || "--") : "--";
       return el("div", { className: "quota-subcard" },
         el("div", { className: "bar-row-top" },
           el("span", { textContent: title }),
-          el("span", { className: "tabular", textContent: Math.round(pct) + "%" })
+          el("span", { className: "subagent-stat-v tabular", textContent: usedTxt })
         ),
-        el("div", { className: "bar-track" },
-          el("div", { className: "bar-fill" + fillCls, style: "width:" + pct.toFixed(1) + "%" })
-        ),
-        el("div", {
-          className: "subagent-stat-k tabular",
-          textContent: t("quotaUsed") + ": " + formatCompactK(w ? w.usedTokens : 0) + " / " + formatCompactK(w ? w.capTokens : 0)
-        }),
-        el("div", { className: "subagent-stat-k tabular", textContent: t("quotaRemaining") + ": " + formatCompactK(w ? w.remainingTokens : 0) }),
         el("div", { className: "subagent-stat-k tabular", textContent: t("quotaBurnRate") + ": " + rateTxt }),
-        el("div", { className: "subagent-stat-k tabular", textContent: t("quotaResetIn") + ": " + (w ? (w.resetFormatted || "--") : "--") }),
-        el("div", {
-          className: "subagent-stat-v tabular",
-          style: "font-size:11px",
-          textContent: t("quotaEtaPrefix") + ": " + etaTxt + (w && w.willExhaustBeforeReset ? " (" + t("quotaWarnExhaust") + ")" : "")
-        })
+        el("div", { className: "subagent-stat-k tabular", textContent: t("quotaResetIn") + ": " + resetTxt })
       );
     };
 
@@ -757,8 +735,8 @@
         el("span", { className: "prov-badge", textContent: t("quotaProvenance") })
       ),
       el("div", { className: "quota-grid" },
-        buildQuotaBox(t("quota5hTitle"), q.window5h, " is-good"),
-        buildQuotaBox(t("quota7dTitle"), q.window7d, "")
+        buildQuotaBox(t("quota5hTitle"), q.window5h),
+        buildQuotaBox(t("quota7dTitle"), q.window7d)
       )
     );
 
