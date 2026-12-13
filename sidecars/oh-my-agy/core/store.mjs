@@ -2,10 +2,32 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
+export const DEFAULT_TAB_ORDER = Object.freeze(['sessions', 'subagents', 'telemetry', 'settings']);
+
+/**
+ * Normalize a tab order array into a complete deduplicated permutation of all 4 tab IDs.
+ */
+export function normalizeTabOrder(order) {
+  const valid = new Set(DEFAULT_TAB_ORDER);
+  const result = [];
+  if (Array.isArray(order)) {
+    for (const id of order) {
+      if (valid.has(id) && !result.includes(id)) {
+        result.push(id);
+      }
+    }
+  }
+  for (const id of DEFAULT_TAB_ORDER) {
+    if (!result.includes(id)) result.push(id);
+  }
+  return result;
+}
+
 export const DEFAULT_SETTINGS = Object.freeze({
   auxTheme: 'follow',
   lang: 'en',
   chimeEnabled: true,
+  tabOrder: DEFAULT_TAB_ORDER,
   stripOrder: ['context', 'quota5h', 'quota7d', 'speed', 'model'],
   stripVisible: {
     context: true,
@@ -83,6 +105,7 @@ export function createDefaultState() {
     schemaVersion: 4,
     settings: {
       ...DEFAULT_SETTINGS,
+      tabOrder: DEFAULT_TAB_ORDER.slice(),
       stripOrder: DEFAULT_SETTINGS.stripOrder.slice(),
       stripVisible: { ...DEFAULT_SETTINGS.stripVisible }
     },
@@ -117,6 +140,7 @@ export class PluginStore {
     const mergedSettings = {
       ...base.settings,
       ...s,
+      tabOrder: normalizeTabOrder(s.tabOrder),
       stripOrder: Array.isArray(s.stripOrder) && s.stripOrder.length ? s.stripOrder : base.settings.stripOrder,
       stripVisible: {
         ...base.settings.stripVisible,
@@ -150,6 +174,7 @@ export class PluginStore {
     if (typeof patch.auxTheme === 'string') next.auxTheme = patch.auxTheme;
     if (typeof patch.lang === 'string') next.lang = patch.lang;
     if (typeof patch.chimeEnabled === 'boolean') next.chimeEnabled = patch.chimeEnabled;
+    if (Array.isArray(patch.tabOrder)) next.tabOrder = normalizeTabOrder(patch.tabOrder);
     if (Array.isArray(patch.stripOrder)) next.stripOrder = patch.stripOrder.slice();
     if (patch.stripVisible && typeof patch.stripVisible === 'object') {
       next.stripVisible = { ...next.stripVisible, ...patch.stripVisible };

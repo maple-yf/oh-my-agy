@@ -348,6 +348,21 @@ button, input, select { font-family: inherit; color: inherit; }
   border-bottom-color: var(--aux-accent);
 }
 
+.aux-tab-btn[draggable="true"] {
+  cursor: grab;
+  user-select: none;
+}
+
+.aux-tab-btn.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.aux-tab-btn.is-drag-over {
+  border-left: 2px solid var(--aux-accent);
+  background: var(--aux-accent-soft);
+}
+
 .tab-count-badge {
   font-size: 10px;
   padding: 0 5px;

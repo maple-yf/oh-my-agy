@@ -110,7 +110,14 @@ function createMockDom() {
     async click() {
       const fns = this.listeners.click || [];
       for (const fn of fns) {
-        await fn({ target: this, stopPropagation() {} });
+        await fn({ target: this, currentTarget: this, stopPropagation() {}, preventDefault() {} });
+      }
+    }
+    async trigger(evt, extra = {}) {
+      const key = String(evt).toLowerCase();
+      const fns = this.listeners[key] || [];
+      for (const fn of fns) {
+        await fn({ target: this, currentTarget: this, stopPropagation() {}, preventDefault() {}, ...extra });
       }
     }
     contains(target) {
@@ -150,12 +157,6 @@ function createMockDom() {
     'auxEntrypointBadge',
     'auxThemeSelect',
     'langToggleBtn',
-    'chimeToggleBtn',
-    'stripConfigBtn',
-    'stripConfigPopover',
-    'stripPopTitle',
-    'stripResetBtn',
-    'stripPopList',
     'auxTelemetryStrip',
     'auxTabBar',
     'auxBody',
@@ -164,7 +165,6 @@ function createMockDom() {
   ]) {
     new FakeNode('div', id);
   }
-  byId.get('stripConfigPopover').className = 'strip-popover is-hidden';
 
   return { document, byId };
 }
@@ -177,6 +177,8 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
 
   assert.equal(htmlSource.includes('footerMetaText'), false);
   assert.equal(htmlSource.includes('$PLUGIN_DATA'), false);
+  assert.equal(htmlSource.includes('chimeToggleBtn'), false);
+  assert.equal(htmlSource.includes('stripConfigBtn'), false);
 
   const now = Date.now();
   const forecaster = new QuotaForecaster();
@@ -218,6 +220,7 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
     auxTheme: 'follow',
     lang: 'zh-CN',
     chimeEnabled: true,
+    tabOrder: ['sessions', 'subagents', 'telemetry', 'settings'],
     stripOrder: ['context', 'quota5h', 'quota7d', 'speed', 'model'],
     stripVisible: { context: true, quota5h: true, quota7d: true, speed: true, model: true },
     archiveThresholdDays: 7,
@@ -281,8 +284,7 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   await new Promise((r) => setTimeout(r, 20));
 
   assert.deepEqual(consoleErrors, []);
-  assert.equal(byId.get('chimeToggleBtn').textContent, '通知');
-  assert.equal(byId.get('stripConfigBtn').textContent, '状态条');
+  assert.equal(byId.get('langToggleBtn').textContent, '中文');
   assert.ok(byId.get('auxTelemetryStrip').children.length > 0);
   assert.equal(byId.get('auxTabBar').children.length, 4);
   assert.ok(byId.get('auxBody').children.length > 0);
@@ -299,6 +301,33 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
   assert.match(telText, /已用: 3\.0M \/ 25\.0M/);
   assert.match(telText, /预计耗尽: \d+h \d{2}m/);
 
+  // Settings tab (index 3): verify Auto-Archive & Quota Caps cards are removed
+  await byId.get('auxTabBar').children[3].click();
+  const setText = byId.get('auxBody').textContent;
+  assert.equal(setText.includes('自动归档与备份'), false);
+  assert.equal(setText.includes('本地额度上限'), false);
+  assert.match(setText, /顶部状态条/);
+  assert.match(setText, /GitHub 一键热更新/);
+  assert.match(setText, /官方配置文件/);
+
+  // Drag Telemetry tab (index 2) onto Session tab (index 0) and verify reorder + persistence
+  const storeTransfer = {};
+  const dataTransfer = {
+    effectAllowed: 'none',
+    dropEffect: 'none',
+    setData: (k, v) => { storeTransfer[k] = v; },
+    getData: (k) => storeTransfer[k] || ''
+  };
+  await byId.get('auxTabBar').children[2].trigger('dragstart', { dataTransfer });
+  await byId.get('auxTabBar').children[0].trigger('dragover', { dataTransfer });
+  await byId.get('auxTabBar').children[0].trigger('drop', { dataTransfer });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(settings.tabOrder, ['telemetry', 'sessions', 'subagents', 'settings']);
+  assert.deepEqual(
+    byId.get('auxTabBar').children.map((c) => c.dataset.tabId),
+    ['telemetry', 'sessions', 'subagents', 'settings']
+  );
+
   for (let i = 0; i < 4; i++) {
     await byId.get('auxTabBar').children[i].click();
     assert.ok(byId.get('auxBody').children.length > 0, `Tab ${i} rendered empty body`);
@@ -306,8 +335,11 @@ test('AUX_PANE app.js renders all 4 tabs and header controls without ReferenceEr
 
   await byId.get('langToggleBtn').click();
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(byId.get('chimeToggleBtn').textContent, 'Bell');
-  assert.equal(byId.get('stripConfigBtn').textContent, 'Strip');
+  assert.equal(byId.get('langToggleBtn').textContent, 'EN');
+  assert.deepEqual(
+    byId.get('auxTabBar').children.map((c) => c.textContent),
+    ['Telemetry', 'Session', 'Subagents1', 'Settings']
+  );
 
   for (let i = 0; i < 4; i++) {
     await byId.get('auxTabBar').children[i].click();

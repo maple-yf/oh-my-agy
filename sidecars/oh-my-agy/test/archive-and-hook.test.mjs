@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { ArchiveBackupService } from '../core/archive-service.mjs';
-import { PluginStore, resolveWithin } from '../core/store.mjs';
+import { PluginStore, normalizeTabOrder, resolveWithin } from '../core/store.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const HOOK_SCRIPT = resolve(__dirname, '../../../hooks/observe.mjs');
@@ -159,12 +159,18 @@ test('PluginStore persists tailerCursors (v4), upgrades legacy default caps, and
     assert.deepEqual(loaded.tailerCursors, {});
 
     loaded.tailerCursors['/tmp/events.ndjson'] = { byteOffset: 512, ino: 42, partialLine: '' };
-    store.updateSettings({ budgetCap5hM: 12, contextMaxOverrideK: 500 });
+    store.updateSettings({
+      budgetCap5hM: 12,
+      contextMaxOverrideK: 500,
+      tabOrder: ['telemetry', 'sessions', 'telemetry', 'invalid']
+    });
 
     const reloaded = new PluginStore(dataDir).load();
     assert.equal(reloaded.tailerCursors['/tmp/events.ndjson'].byteOffset, 512);
     assert.equal(reloaded.settings.budgetCap5hM, 12);
     assert.equal(reloaded.settings.contextMaxOverrideK, 500);
+    assert.deepEqual(reloaded.settings.tabOrder, ['telemetry', 'sessions', 'subagents', 'settings']);
+    assert.deepEqual(normalizeTabOrder(['settings']), ['settings', 'sessions', 'subagents', 'telemetry']);
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
   }

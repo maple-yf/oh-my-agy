@@ -4,10 +4,13 @@
   const SUPPORTED_LOCALES = ["en", "zh-CN"];
   const locales = {};
 
+  const DEFAULT_TAB_ORDER = ["sessions", "subagents", "telemetry", "settings"];
+
   const uiState = {
     etag: "",
     activeTab: "sessions",
     activeConvId: null,
+    draggedTabId: null,
     expandedSubagents: {},
     manifestTab: "plugin.json",
     updateInfo: null,
@@ -18,6 +21,7 @@
         auxTheme: "follow",
         lang: "en",
         chimeEnabled: true,
+        tabOrder: DEFAULT_TAB_ORDER.slice(),
         stripOrder: ["context", "quota5h", "quota7d", "speed", "model"],
         stripVisible: { context: true, quota5h: true, quota7d: true, speed: true, model: true },
         archiveThresholdDays: 7,
@@ -184,15 +188,6 @@
 
     const langBtn = document.getElementById("langToggleBtn");
     langBtn.textContent = s.lang === "zh-CN" ? "中文" : "EN";
-
-    const chimeBtn = document.getElementById("chimeToggleBtn");
-    chimeBtn.classList.toggle("is-active", Boolean(s.chimeEnabled));
-    chimeBtn.textContent = t("chimeBtnLabel");
-    chimeBtn.title = s.chimeEnabled ? t("chimeOnTitle") : t("chimeOffTitle");
-
-    const stripBtn = document.getElementById("stripConfigBtn");
-    stripBtn.textContent = t("stripBtnLabel");
-    stripBtn.title = t("stripConfigTitle");
   }
 
   function renderTelemetryStrip() {
@@ -260,47 +255,6 @@
     strip.replaceChildren(...pills);
   }
 
-  function renderStripConfigPopover() {
-    const s = uiState.snapshot.settings;
-    document.getElementById("stripPopTitle").textContent = t("stripPopoverTitle");
-    document.getElementById("stripResetBtn").textContent = t("resetDefault");
-
-    const list = document.getElementById("stripPopList");
-    list.replaceChildren(
-      ...s.stripOrder.map((mod, idx) =>
-        el("div", { className: "strip-pop-row" },
-          el("label", { className: "strip-pop-left" },
-            el("input", {
-              type: "checkbox",
-              checked: Boolean(s.stripVisible[mod]),
-              onChange: async (e) => {
-                const nextVisible = { ...s.stripVisible, [mod]: e.target.checked };
-                await saveSettingsPatch({ stripVisible: nextVisible });
-              }
-            }),
-            el("span", { textContent: moduleLabel(mod) })
-          ),
-          el("div", { className: "strip-pop-arrows" },
-            el("button", {
-              type: "button",
-              className: "mini-step-btn",
-              disabled: idx === 0,
-              textContent: "▲",
-              onClick: () => moveStripModule(idx, -1)
-            }),
-            el("button", {
-              type: "button",
-              className: "mini-step-btn",
-              disabled: idx === s.stripOrder.length - 1,
-              textContent: "▼",
-              onClick: () => moveStripModule(idx, 1)
-            })
-          )
-        )
-      )
-    );
-  }
-
   async function saveSettingsPatch(patch) {
     const res = await apiPost("/api/settings", patch);
     if (res && res.settings) {
@@ -319,15 +273,61 @@
     await saveSettingsPatch({ stripOrder: order });
   }
 
+  function getOrderedTabIds() {
+    const raw = (uiState.snapshot.settings && uiState.snapshot.settings.tabOrder) || [];
+    const valid = new Set(DEFAULT_TAB_ORDER);
+    const out = [];
+    for (const id of raw) {
+      if (valid.has(id) && !out.includes(id)) out.push(id);
+    }
+    for (const id of DEFAULT_TAB_ORDER) {
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+
+  async function reorderTabs(fromId, toId) {
+    if (!fromId || !toId || fromId === toId) return;
+    const order = getOrderedTabIds();
+    const fromIdx = order.indexOf(fromId);
+    const toIdx = order.indexOf(toId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+    const moved = order.splice(fromIdx, 1)[0];
+    order.splice(toIdx, 0, moved);
+    uiState.snapshot.settings = { ...uiState.snapshot.settings, tabOrder: order };
+    renderTabs();
+    await saveSettingsPatch({ tabOrder: order });
+  }
+
   function renderTabs() {
     const conv = getActiveConv();
 
-    const tabs = [
-      { id: "sessions", label: t("tabSessions"), count: null, alert: Boolean(conv && conv.status === "blocked") },
-      { id: "subagents", label: t("tabSubagents"), count: conv ? (conv.subagents || []).length : 0, alert: false },
-      { id: "telemetry", label: t("tabTelemetry"), count: null, alert: false },
-      { id: "settings", label: t("tabSettings"), count: null, alert: false }
-    ];
+    const tabMap = {
+      sessions: { id: "sessions", label: t("tabSessions"), count: null, alert: Boolean(conv && conv.status === "blocked") },
+      subagents: { id: "subagents", label: t("tabSubagents"), count: conv ? (conv.subagents || []).length : 0, alert: false },
+      telemetry: { id: "telemetry", label: t("tabTelemetry"), count: null, alert: false },
+      settings: { id: "settings", label: t("tabSettings"), count: null, alert: false }
+    };
+    const tabs = getOrderedTabIds().map((id) => tabMap[id]).filter(Boolean);
+
+    const clearDragOver = () => {
+      const bar = document.getElementById("auxTabBar");
+      if (!bar || !bar.children) return;
+      for (const child of bar.children) {
+        if (child && child.classList) child.classList.remove("is-drag-over");
+      }
+    };
+
+    const clearDragClasses = () => {
+      const bar = document.getElementById("auxTabBar");
+      if (!bar || !bar.children) return;
+      for (const child of bar.children) {
+        if (child && child.classList) {
+          child.classList.remove("is-dragging");
+          child.classList.remove("is-drag-over");
+        }
+      }
+    };
 
     document.getElementById("auxTabBar").replaceChildren(
       ...tabs.map((tab) =>
@@ -335,11 +335,53 @@
           type: "button",
           className: "aux-tab-btn" + (uiState.activeTab === tab.id ? " is-active" : ""),
           role: "tab",
+          draggable: "true",
+          dataset: { tabId: tab.id },
           "aria-selected": uiState.activeTab === tab.id ? "true" : "false",
           onClick: () => {
             uiState.activeTab = tab.id;
             renderTabs();
             renderBody();
+          },
+          onDragStart: (e) => {
+            uiState.draggedTabId = tab.id;
+            if (e.currentTarget && e.currentTarget.classList) {
+              e.currentTarget.classList.add("is-dragging");
+            }
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", tab.id);
+            }
+          },
+          onDragOver: (e) => {
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+            clearDragOver();
+            if (uiState.draggedTabId && uiState.draggedTabId !== tab.id && e.currentTarget && e.currentTarget.classList) {
+              e.currentTarget.classList.add("is-drag-over");
+            }
+          },
+          onDragLeave: (e) => {
+            if (e.currentTarget && e.relatedTarget && typeof e.currentTarget.contains === "function" && e.currentTarget.contains(e.relatedTarget)) {
+              return;
+            }
+            if (e.currentTarget && e.currentTarget.classList) {
+              e.currentTarget.classList.remove("is-drag-over");
+            }
+          },
+          onDrop: async (e) => {
+            e.preventDefault();
+            if (e.currentTarget && e.currentTarget.classList) {
+              e.currentTarget.classList.remove("is-drag-over");
+            }
+            const fromId = uiState.draggedTabId || (e.dataTransfer && e.dataTransfer.getData("text/plain")) || "";
+            uiState.draggedTabId = null;
+            clearDragClasses();
+            await reorderTabs(fromId, tab.id);
+          },
+          onDragEnd: () => {
+            uiState.draggedTabId = null;
+            clearDragClasses();
           }
         },
         el("span", { textContent: tab.label }),
@@ -782,107 +824,6 @@
       )
     );
 
-    const archiveCard = el("div", { className: "aux-card" },
-      el("div", { className: "aux-card-head" },
-        el("span", { className: "aux-card-title", textContent: t("setArchiveTitle") })
-      ),
-      el("div", { className: "setting-row" },
-        el("span", { textContent: t("setArchiveThreshold") }),
-        el("select", {
-          className: "aux-theme-select",
-          onChange: (e) => saveSettingsPatch({ archiveThresholdDays: Number(e.target.value) })
-        },
-        [7, 14, 30].map((d) =>
-          el("option", { value: d, textContent: d + " " + t("daysUnit"), selected: s.archiveThresholdDays === d })
-        ))
-      ),
-      el("div", { className: "setting-row" },
-        el("label", { className: "strip-pop-left" },
-          el("input", {
-            type: "checkbox",
-            checked: Boolean(s.pinProtect),
-            onChange: (e) => saveSettingsPatch({ pinProtect: e.target.checked })
-          }),
-          el("span", { textContent: t("setPinProtect") })
-        )
-      ),
-      el("div", { style: "display:flex;gap:6px;margin-top:8px;flex-wrap:wrap" },
-        el("button", {
-          type: "button",
-          className: "aux-btn-sm",
-          textContent: t("setSweepBtn"),
-          onClick: async () => {
-            const res = await apiPost("/api/archive/sweep");
-            showToast(t("toastArchiveSweep") + " (" + (res.archivedCount || 0) + ")", "good");
-            await pullState(true);
-          }
-        }),
-        el("button", {
-          type: "button",
-          className: "aux-btn-sm is-primary",
-          textContent: t("setExportBackupBtn"),
-          onClick: async () => {
-            await apiPost("/api/archive/export");
-            showToast(t("toastArchiveExported"), "good");
-            await pullState(true);
-          }
-        })
-      ),
-      el("div", {
-        className: "subagent-stat-k mono",
-        style: "margin-top:6px",
-        textContent: t("archiveBackupLast") + " " + (uiState.snapshot.lastBackupSummary || "--")
-      })
-    );
-
-    const budgetCard = el("div", { className: "aux-card" },
-      el("div", { className: "aux-card-head" },
-        el("span", { className: "aux-card-title", textContent: t("setBudgetTitle") })
-      ),
-      el("div", { className: "setting-row" },
-        el("span", { textContent: t("setCap5hLabel") }),
-        el("input", {
-          type: "number",
-          step: "0.5",
-          min: "0.5",
-          className: "num-input tabular",
-          value: s.budgetCap5hM,
-          onChange: (e) => {
-            const v = parseFloat(e.target.value);
-            if (!Number.isNaN(v) && v > 0) saveSettingsPatch({ budgetCap5hM: v });
-          }
-        })
-      ),
-      el("div", { className: "setting-row" },
-        el("span", { textContent: t("setCap7dLabel") }),
-        el("input", {
-          type: "number",
-          step: "1",
-          min: "1",
-          className: "num-input tabular",
-          value: s.budgetCap7dM,
-          onChange: (e) => {
-            const v = parseFloat(e.target.value);
-            if (!Number.isNaN(v) && v > 0) saveSettingsPatch({ budgetCap7dM: v });
-          }
-        })
-      ),
-      el("div", { className: "setting-row" },
-        el("span", { textContent: t("setContextCapLabel") }),
-        el("input", {
-          type: "number",
-          step: "10",
-          min: "0",
-          className: "num-input tabular",
-          value: Number(s.contextMaxOverrideK) || 0,
-          onChange: (e) => {
-            const v = parseInt(e.target.value, 10);
-            if (!Number.isNaN(v) && v >= 0) saveSettingsPatch({ contextMaxOverrideK: v });
-          }
-        })
-      )
-    );
-
     const upd = uiState.updateInfo;
     const hotUpdateEnabled = s.hotUpdateEnabled !== false;
     const manifests = uiState.snapshot.manifests || {};
@@ -1005,7 +946,7 @@
       el("pre", { className: "manifest-code", textContent: jsonText })
     );
 
-    return [stripCard, archiveCard, budgetCard, updateCard, manifestCard];
+    return [stripCard, updateCard, manifestCard];
   }
 
   function renderBody(opts) {
@@ -1035,7 +976,6 @@
   function renderAll() {
     renderHeader();
     renderTelemetryStrip();
-    renderStripConfigPopover();
     renderTabs();
     renderBody();
   }
@@ -1103,33 +1043,6 @@
       const idx = SUPPORTED_LOCALES.indexOf(cur);
       const next = SUPPORTED_LOCALES[(idx + 1) % SUPPORTED_LOCALES.length];
       await saveSettingsPatch({ lang: next });
-    });
-
-    document.getElementById("chimeToggleBtn").addEventListener("click", async () => {
-      await saveSettingsPatch({ chimeEnabled: !uiState.snapshot.settings.chimeEnabled });
-    });
-
-    const pop = document.getElementById("stripConfigPopover");
-    document.getElementById("stripConfigBtn").addEventListener("click", (e) => {
-      e.stopPropagation();
-      pop.classList.toggle("is-hidden");
-    });
-
-    document.getElementById("stripResetBtn").addEventListener("click", async () => {
-      await saveSettingsPatch({
-        stripOrder: ["context", "quota5h", "quota7d", "speed", "model"],
-        stripVisible: { context: true, quota5h: true, quota7d: true, speed: true, model: true }
-      });
-      showToast(t("toastStripReset"), "good");
-    });
-
-    document.addEventListener("click", (e) => {
-      if (!pop.classList.contains("is-hidden")) {
-        const btn = document.getElementById("stripConfigBtn");
-        if (!pop.contains(e.target) && !btn.contains(e.target)) {
-          pop.classList.add("is-hidden");
-        }
-      }
     });
 
     window.addEventListener("focus", () => pullState(false));
