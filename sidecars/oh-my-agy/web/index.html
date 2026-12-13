@@ -1,50 +1,50 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Oh-My-Agy</title>
-<style>
-  body {
-    margin: 0;
-    padding: 12px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "PingFang SC", sans-serif;
-    font-size: 13px;
-    background: var(--background, #13161b);
-    color: var(--foreground, #e7ebf2);
-  }
-  .card {
-    padding: 12px;
-    border-radius: 9px;
-    background: var(--card, #1b1f27);
-    border: 1px solid var(--border, #2b3240);
-  }
-  .title { font-weight: 600; margin-bottom: 6px; }
-  .meta { font-size: 12px; color: var(--muted-foreground, #939db0); font-variant-numeric: tabular-nums; }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oh-My-Agy</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
-  <div class="card">
-    <div class="title">Oh-My-Agy Core Online (M1/M2 Bootstrap)</div>
-    <div id="status" class="meta">Connecting to SidecarApp...</div>
-  </div>
-  <script>
-  (function () {
-    "use strict";
-    async function refresh() {
-      try {
-        var fetcher = window.sidecar && window.sidecar.fetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;
-        var res = await fetcher("/api/state");
-        var data = res && typeof res.json === "function" ? await res.json() : res;
-        var count = Array.isArray(data.conversations) ? data.conversations.length : 0;
-        var w5h = data.quotaForecast && data.quotaForecast.window5h ? data.quotaForecast.window5h.etaFormatted : "--";
-        document.getElementById("status").textContent = "Sessions: " + count + " | 5h ETA: " + w5h;
-      } catch (err) {
-        document.getElementById("status").textContent = "Waiting for SidecarApp (" + err.message + ")";
-      }
-    }
-    refresh();
-  })();
-  </script>
+  <aside id="auxPane" class="aux-pane" data-aux-theme="follow" aria-label="Oh-My-Agy">
+    <header class="aux-header">
+      <div class="aux-brand">
+        <span class="aux-live-dot"></span>
+        <span class="aux-brand-title">oh-my-agy</span>
+        <span class="aux-entrypoint-badge" id="auxEntrypointBadge">AUX_PANE</span>
+      </div>
+      <div class="aux-header-controls">
+        <select id="auxThemeSelect" class="aux-theme-select" aria-label="Theme"></select>
+        <button type="button" class="aux-icon-btn" id="langToggleBtn">EN</button>
+        <button type="button" class="aux-icon-btn is-active" id="chimeToggleBtn">Bell</button>
+        <button type="button" class="aux-icon-btn" id="stripConfigBtn">Strip</button>
+      </div>
+    </header>
+
+    <div id="stripConfigPopover" class="strip-popover is-hidden" role="dialog" aria-label="Customize Status Strip">
+      <div class="strip-pop-head">
+        <span id="stripPopTitle">Status Strip Modules</span>
+        <button type="button" class="aux-btn-sm" id="stripResetBtn">Reset</button>
+      </div>
+      <div id="stripPopList"></div>
+    </div>
+
+    <div id="auxTelemetryStrip" class="aux-telemetry-strip"></div>
+    <nav id="auxTabBar" class="aux-tabs" role="tablist"></nav>
+    <div id="auxBody" class="aux-body"></div>
+
+    <footer class="aux-footer-bar">
+      <span class="aux-footer-status">
+        <span class="compliance-dot"></span>
+        <span id="compliancePillText">Official Plugin API · Zero Ban Risk</span>
+      </span>
+      <span class="aux-footer-meta" id="footerMetaText">$PLUGIN_DATA · 0fps Idle</span>
+    </footer>
+  </aside>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+  <script src="/app.js"></script>
 </body>
 </html>

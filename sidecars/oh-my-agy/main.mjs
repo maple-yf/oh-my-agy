@@ -2,16 +2,32 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SidecarApp } from 'sidecar_sdk';
+import { SidecarApp, Response } from 'sidecar_sdk';
 import { ArchiveBackupService } from './core/archive-service.mjs';
 import { QuotaForecaster } from './core/quota-forecaster.mjs';
-import { PluginStore, resolveWithin } from './core/store.mjs';
+import { PluginStore, readJsonSafe, resolveWithin } from './core/store.mjs';
 import { TelemetryAggregator } from './core/telemetry-aggregator.mjs';
 import { TranscriptTailer } from './core/transcript-tailer.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const PLUGIN_ROOT = join(__dirname, '..', '..');
 const INDEX_HTML_PATH = join(__dirname, 'web', 'index.html');
 const ACTIVE_SYNC_MS = 1000;
+
+const STATIC_ASSETS = {
+  '/app.css': ['web/app.css', 'text/css'],
+  '/app.js': ['web/app.js', 'application/javascript'],
+  '/locales/en.json': ['web/locales/en.json', 'application/json'],
+  '/locales/zh-CN.json': ['web/locales/zh-CN.json', 'application/json']
+};
+
+function readManifests() {
+  return {
+    'plugin.json': readJsonSafe(join(PLUGIN_ROOT, 'plugin.json'), {}),
+    'sidecar.json': readJsonSafe(join(__dirname, 'sidecar.json'), {}),
+    'hooks.json': readJsonSafe(join(PLUGIN_ROOT, 'hooks.json'), {})
+  };
+}
 
 const store = new PluginStore();
 store.load();
@@ -72,6 +88,10 @@ const app = new SidecarApp();
 
 app.page('/', () => readFileSync(INDEX_HTML_PATH, 'utf8'));
 
+for (const [route, [relFile, contentType]] of Object.entries(STATIC_ASSETS)) {
+  app.api(route, () => new Response(readFileSync(join(__dirname, relFile), 'utf8'), { contentType }), 'GET');
+}
+
 app.api('/api/state', (data = {}) => {
   const nowMs = Date.now();
   const quotaForecast = syncIncrementalState(nowMs);
@@ -84,7 +104,8 @@ app.api('/api/state', (data = {}) => {
     settings: store.state.settings,
     lastBackupSummary: store.state.lastBackupSummary,
     hooksLog: store.state.hooksLog,
-    quotaForecast
+    quotaForecast,
+    manifests: readManifests()
   };
 
   const etag = createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 24);
