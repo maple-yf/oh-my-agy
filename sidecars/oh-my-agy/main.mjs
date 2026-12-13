@@ -8,6 +8,7 @@ import { QuotaForecaster } from './core/quota-forecaster.mjs';
 import { PluginStore, readJsonSafe, resolveWithin } from './core/store.mjs';
 import { TelemetryAggregator } from './core/telemetry-aggregator.mjs';
 import { TranscriptTailer } from './core/transcript-tailer.mjs';
+import { NotificationService } from './platform/notifier.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(__dirname, '..', '..');
@@ -36,8 +37,24 @@ const forecaster = new QuotaForecaster(store.state.quotaBuckets);
 const aggregator = new TelemetryAggregator(store.state.conversations, forecaster);
 const archiveService = new ArchiveBackupService();
 const tailer = new TranscriptTailer();
+const notifier = new NotificationService();
 const eventsPath = resolveWithin(store.dataDir, 'events/events.ndjson');
 const archiveDir = resolveWithin(store.dataDir, 'archives');
+
+function notifyStatusTransition(conv, prevStatus) {
+  if (!conv || prevStatus === conv.status) return;
+  if (conv.status !== 'blocked' && conv.status !== 'done') return;
+  const isZh = store.state.settings.lang === 'zh-CN';
+  const title = conv.status === 'blocked'
+    ? (isZh ? 'Oh-My-Agy：等待工具审批' : 'Oh-My-Agy: Approval Required')
+    : (isZh ? 'Oh-My-Agy：回合已完成' : 'Oh-My-Agy: Turn Completed');
+  notifier.notify({
+    convId: conv.id,
+    title,
+    body: conv.title || conv.id,
+    enabled: Boolean(store.state.settings.chimeEnabled)
+  });
+}
 
 function parseHookLine(line) {
   const trimmed = line.trim();
@@ -49,12 +66,14 @@ function parseHookLine(line) {
   }
 }
 
-function syncIncrementalState(nowMs = Date.now()) {
+function syncIncrementalState(nowMs = Date.now(), { suppressNotify = false } = {}) {
   let dirty = false;
 
   const hookBatch = tailer.tailFile(eventsPath, parseHookLine);
   for (const ev of hookBatch.entries) {
-    aggregator.applyHookEvent(ev);
+    const prevStatus = aggregator.conversations[ev.conversationId]?.status;
+    const conv = aggregator.applyHookEvent(ev);
+    if (!suppressNotify) notifyStatusTransition(conv, prevStatus);
     store.state.hooksLog.unshift(ev);
     if (store.state.hooksLog.length > 50) store.state.hooksLog.length = 50;
     dirty = true;
@@ -155,7 +174,7 @@ app.api('/api/archive/export', () => {
 }, 'POST');
 
 if (existsSync(eventsPath)) {
-  syncIncrementalState(Date.now());
+  syncIncrementalState(Date.now(), { suppressNotify: true });
 }
 
 const timer = setInterval(() => {
