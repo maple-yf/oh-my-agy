@@ -6,41 +6,30 @@ const DEFAULT_THROTTLE_MS = 5000;
  * Build injection-safe OS notification command using env vars instead of shell interpolation.
  */
 export function buildNotificationCommand({ platform = process.platform, title = 'Oh-My-Agy', body = '' } = {}) {
+  // Antigravity Desktop posts its own macOS notifications with the target
+  // conversation ID. A second banner from Script Editor cannot route clicks.
+  if (platform !== 'win32') return null;
+
   const envPatch = {
     OMA_NOTIFY_TITLE: String(title || 'Oh-My-Agy').slice(0, 120),
     OMA_NOTIFY_BODY: String(body || '').slice(0, 240)
   };
 
-  if (platform === 'darwin') {
-    return {
-      bin: 'osascript',
-      args: [
-        '-e',
-        'display notification (system attribute "OMA_NOTIFY_BODY") with title (system attribute "OMA_NOTIFY_TITLE")'
-      ],
-      envPatch
-    };
-  }
-
-  if (platform === 'win32') {
-    const psScript = [
-      "$ErrorActionPreference = 'SilentlyContinue';",
-      '[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;',
-      '$t = [System.Security.SecurityElement]::Escape($env:OMA_NOTIFY_TITLE);',
-      '$b = [System.Security.SecurityElement]::Escape($env:OMA_NOTIFY_BODY);',
-      '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;',
-      '$xml.LoadXml("<toast><visual><binding template=`"ToastText02`"><text id=`"1`">$t</text><text id=`"2`">$b</text></binding></visual></toast>");',
-      '$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);',
-      "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Oh-My-Agy').Show($toast)"
-    ].join(' ');
-    return {
-      bin: 'powershell.exe',
-      args: ['-NoProfile', '-NonInteractive', '-Command', psScript],
-      envPatch
-    };
-  }
-
-  return null;
+  const psScript = [
+    "$ErrorActionPreference = 'SilentlyContinue';",
+    '[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;',
+    '$t = [System.Security.SecurityElement]::Escape($env:OMA_NOTIFY_TITLE);',
+    '$b = [System.Security.SecurityElement]::Escape($env:OMA_NOTIFY_BODY);',
+    '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;',
+    '$xml.LoadXml("<toast><visual><binding template=`"ToastText02`"><text id=`"1`">$t</text><text id=`"2`">$b</text></binding></visual></toast>");',
+    '$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);',
+    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Oh-My-Agy').Show($toast)"
+  ].join(' ');
+  return {
+    bin: 'powershell.exe',
+    args: ['-NoProfile', '-NonInteractive', '-Command', psScript],
+    envPatch
+  };
 }
 
 function defaultRunner(bin, args, envPatch) {
@@ -55,7 +44,7 @@ function defaultRunner(bin, args, envPatch) {
 }
 
 /**
- * Cross-platform desktop notification service with per-conversation throttling.
+ * Plugin-owned desktop notifications with per-conversation throttling.
  */
 export class NotificationService {
   constructor({

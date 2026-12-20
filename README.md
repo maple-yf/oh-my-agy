@@ -128,7 +128,8 @@
 - **只读备份导出**：一键导出 JSON 备份快照到 `$PLUGIN_DATA/archives`，绝不移动或删改 Antigravity 宿主原始会话文件。
 
 ### 7. 跨平台桌面通知与 GitHub 一键热更新
-- **macOS & Windows 防刷屏提醒**：支持回合完成与工具待审批桌面通知（macOS 原生 `osascript` / Windows PowerShell Toast），按会话维度的节流机制防止高频刷屏。
+- **macOS 会话通知**由 Antigravity Desktop 发送。后台任务完成或需要审批时，点击系统通知即可打开对应会话。正在前台查看该会话时，Antigravity 会省略提醒。请在 Antigravity 的 **Settings → Notifications** 开启 **Enable notifications for agent**，并在 macOS **系统设置 → 通知 → Antigravity** 允许通知。升级后，通知中心里已有的“脚本编辑器”通知仍按旧方式打开，可以清除。
+- **Windows 会话通知**由插件通过 PowerShell Toast 发送，同一会话的两次提醒至少间隔 5 秒。
 - **GitHub 一键热更新（含独立开关）**：在「设置」页提供独立的 **「开启 GitHub 热更新」** 开关，关闭时立即拦截所有远端版本检查与下载请求；开启后可检查 GitHub 最新 Release，针对 GitHub / 本地安装版支持白名单 HTTPS 下载、**`SHA256SUMS` 完整性校验**、**`agy plugin validate --strict` 入库校验**与原子解压替换，配合双次启动健康哨兵实现**异常自动回滚**（官方商店安装版自动引导通过官方商店升级）。
 
 ---

@@ -61,7 +61,7 @@ flowchart TD
 
     subgraph L3["Layer 3: Platform Services"]
         Updater["HotUpdater (GitHub Release + SHA-256 + Rollback)"]
-        Notifier["NotificationService (macOS / Windows Chime and Toast)"]
+        Notifier["NotificationService (Windows Toast)"]
     end
 
     subgraph L4["Layer 4: Official UI Surfaces"]
@@ -94,7 +94,8 @@ flowchart TD
     SessReg -->|"HTTP / SSE (sidecar_sdk)"| AuxWeb
     ArchSvc -->|"HTTP / SSE"| AuxWeb
     Updater -->|"HTTP / SSE"| AuxWeb
-    Notifier -->|"SSE Event"| AuxWeb
+    Host -->|"macOS notification with conversation ID"| MacNotification["Notification Center"]
+    MacNotification -->|"Open conversation on click"| Host
     HookBin -->|"PreInvocation injectSteps"| ChatSurf
     AuxWeb -->|"window.sidecar.agent.sendMessage"| Host
 ```
@@ -145,7 +146,7 @@ oh-my-agy/
         │   └── quota-adapter.mjs   # QuotaSourceAdapter 抽象（本地估算默认实现）
         ├── platform/
         │   ├── updater.mjs         # GitHub Release 热更新 + SHA-256 + 回滚哨兵
-        │   └── notifier.mjs        # macOS / Windows 通知适配与节流
+        │   └── notifier.mjs        # Windows 通知与节流
         ├── web/
         │   ├── index.html          # AUX_PANE 主容器
         │   ├── app.css             # 5 套局部光学主题与单行指标条样式
@@ -326,11 +327,8 @@ sequenceDiagram
 
 ### 4.5 跨平台通知与提示音设计
 
-- **提示音**：全部在右侧 `AUX_PANE` 沙箱内通过 Web Audio API 合成轻量正弦波提示音，受顶部铃铛静音开关控制，零外部音频文件加载成本。
-- **系统级桌面通知（可选开关，防刷屏节流 `>= 5s`）**：
-  - `PreToolUse` 进入审批阻塞或 `Stop` 回合完成时发送 SSE 状态事件；
-  - **macOS 优先**：调用本地受限子进程 `osascript -e 'display notification ...'`（严格对标题/正文做数组级参数转义或通过环境变量传参，杜绝命令注入）；
-  - **Windows 兼容**：通过轻量 PowerShell BurntToast / `.NET Windows.UI.Notifications` 回退（同样严禁拼接未经转义的 shell 字符串），若宿主策略禁用通知则平滑退化为面板内 Toast。
+- **macOS** 由 Antigravity Desktop 根据会话状态决定何时提醒。宿主把会话 ID 随通知发送，点击后由宿主定位会话，即使插件面板未打开也能跳转。插件保留状态采集，移除 AppleScript 发送路径，避免中文被错误解码和重复弹窗。通知文案、前台抑制及提示音由宿主控制。需同时开启应用内的 `Enable notifications for agent` 和 macOS 的 Antigravity 通知权限。
+- **Windows** 由插件监听 `blocked` 和 `done` 状态变化，按会话节流 5 秒。PowerShell 通过环境变量读取标题和正文，转义后调用 `Windows.UI.Notifications`。
 
 ---
 
