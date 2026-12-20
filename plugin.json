@@ -1,7 +1,7 @@
 {
   "name": "oh-my-agy",
   "displayName": "Oh-My-Agy",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "logo": "assets/logo.svg",
   "description": "Zero-risk official AUX_PANE telemetry, multi-session fleet monitor, subagent visualizer, 5h/7d quota exhaustion forecasting, and safe local archive for Antigravity Desktop.",
   "author": {
